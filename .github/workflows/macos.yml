@@ -1,0 +1,74 @@
+name: macOS build
+
+# Builds Copia.app (Swift/SwiftUI) on every push that touches the Mac app or the extension,
+# uploads a zipped app as an artifact, and attaches it to a GitHub Release for tags like v1.2.0.
+on:
+  push:
+    branches: [ '**' ]
+    tags: [ 'v*' ]
+  pull_request:
+    paths:
+      - 'App/**'
+      - 'Bridge/**'
+      - 'ChromeExtension/**'
+      - 'project.yml'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to publish releases on tags
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then v="${GITHUB_REF_NAME#v}"; else v="1.0.${{ github.run_number }}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Building Copia $v"
+
+      - name: Tools
+        run: |
+          brew install xcodegen
+          sudo xcode-select -s /Applications/Xcode_16.4.app || true
+          xcodebuild -version
+
+      - name: Set version
+        run: |
+          sed -i '' "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"${{ steps.ver.outputs.version }}\"/" project.yml
+          grep MARKETING_VERSION project.yml
+
+      - name: Build (signed ad-hoc on CI)
+        run: ./scripts/build.sh
+
+      - name: Check bundle
+        run: |
+          test -x build/Copia.app/Contents/MacOS/Copia
+          test -x build/Copia.app/Contents/MacOS/copia-bridge
+          test -f build/Copia.app/Contents/Resources/ChromeExtension/manifest.json
+          lipo build/Copia.app/Contents/MacOS/Copia -verify_arch arm64 x86_64
+          lipo build/Copia.app/Contents/MacOS/copia-bridge -verify_arch arm64 x86_64
+          codesign --verify --deep --strict build/Copia.app
+          /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" build/Copia.app/Contents/Info.plist
+
+      - name: Zip
+        run: |
+          mkdir -p dist
+          ditto -c -k --keepParent build/Copia.app "dist/Copia-${{ steps.ver.outputs.version }}-macOS.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Copia-${{ steps.ver.outputs.version }}-macOS
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="">
+    <div class="brand"><b>Copia</b><span id="state" class="state">…</span></div>
+    <button id="lock" class="icon" title="Lock vault" hidden>
+      <svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z"/></svg>
+    </button>
+  </header>
+
+  <section id="notice" hidden>
+    <p id="noticeText"></p>
+    <button id="noticeBtn" class="primary"></button>
+  </section>
+
+  <section id="saveBanner" hidden>
+    <p><b id="saveTitle">Save this login?</b><br><span id="saveSub"></span></p>
+    <div class="row-actions"><button id="saveNo" class="ghost">Not now</button><button id="saveYes" class="primary">Save</button></div>
+  </section>
+
+  <main id="main" hidden>
+    <div class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" placeholder="Search logins or #tag" autocomplete="off" spellcheck="false">
+    </div>
+    <div id="codesWrap" hidden>
+      <h4 id="codesTitle">2FA codes</h4>
+      <ul id="codes"></ul>
+    </div>
+    <h4 id="listTitle">For this site</h4>
+    <ul id="list"></ul>
+    <p id="empty" class="muted" hidden></p>
+
+    <details id="gen">
+      <summary>Password generator</summary>
+      <div class="gen">
+        <code id="genOut">—</code>
+        <div class="row-actions">
+          <button id="genNew" class="ghost">New</button>
+          <button id="genCopy" class="primary">Copy</button>
+        </div>
+      </div>
+    </details>
+  </main>
+
+  <footer><span id="keys">⌘⇧L login · ⌥⇧O 2FA code</span><span id="host"></span></footer>
+  <template id="codeTpl">
+    <li class="code-row">
+      <div class="av"></div>
+      <div class="txt"><div class="t"></div><div class="s"></div></div>
+      <div class="otp"></div>
+      <div class="ring"><svg viewBox="0 0 36 36"><circle class="bg" cx="18" cy="18" r="15"/><circle class="fg" cx="18" cy="18" r="15"/></svg><span></span></div>
+      <div class="acts">
+        <button class="icon copy" title="Copy code"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg></button>
+        <button class="fill">Fill</button>
+      </div>
+    </li>
+  </template>
+  <template id="rowTpl">
+    <li>
+      <div class="av"></div>
+      <div class="txt"><div class="t"></div><div class="s"></div></div>
+      <div class="acts">
+        <button class="icon user" title="Copy username"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg></button>
+        <button class="icon pass" title="Copy password"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3"/></svg></button>
+        <button class="icon totp" title="Copy 2FA code" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg></button>
+        <button class="fill">Fill</button>
+      </div>
+    </li>
+  </template>
+  <script src="popup.js"></script>
+</body>
+</html>

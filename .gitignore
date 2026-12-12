@@ -1,0 +1,8 @@
+build/
+Copia.xcodeproj/
+.DS_Store
+xcuserdata/
+Windows/**/bin/
+Windows/**/obj/
+publish/
+dist/

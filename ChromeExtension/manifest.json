@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Copia Vault",
+  "short_name": "Copia",
+  "version": "1.3.0",
+  "description": "Fill and save logins from your local Copia vault. Nothing leaves your Mac.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoJgktclSBiKf9N2ASEywA1A/kjTw3G8jG2cEqVmvhFkkftnurCSZaf980w78Y7CEfRhsykHQllPlaBFc+S+w4mEf9tmqHdkZMxIvOSF7gWXbp2OaX5uemhI+kmxa3qedfMXhkl5aoWQ6GXPae+KEVMBllMkB0E/x9KPmOT7ZyLmsteWYrtCi1nK6CuDBoUK9kjONguSeomXwNG6u0VFtQXsFoigjBFpJLwlMPKFks3vAgGGI7RijKuxATkbD78WbnzZh+4Kg/oiRBYsT938a8s6omDXiyA8Hu5mzIA7FuBXLCFUmlv4PjApMfkCPJS+GPrBf2fuE+jNrIF3EBuL6LwIDAQAB",
+  "permissions": ["nativeMessaging", "activeTab", "storage", "tabs", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Copia Vault",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["icons/icon32.png"], "matches": ["http://*/*", "https://*/*"] }
+  ],
+  "commands": {
+    "fill-login": {
+      "suggested_key": { "default": "Ctrl+Shift+L", "mac": "Command+Shift+L" },
+      "description": "Fill the best matching login"
+    },
+    "fill-2fa": {
+      "suggested_key": { "default": "Alt+Shift+O", "mac": "Alt+Shift+O" },
+      "description": "Fill the 2FA code for this site"
+    },
+    "_execute_action": {
+      "suggested_key": { "default": "Ctrl+Shift+K", "mac": "Command+Shift+K" }
+    }
+  }
+}
