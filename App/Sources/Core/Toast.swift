@@ -7,7 +7,7 @@ final class Toast {
     static let shared = Toast()
     private var panel: NSPanel?
     private var hideWork: DispatchWorkItem?
-    var themeProvider: () -> Theme = { .folio }
+    var themeProvider: () -> Theme = { .day }
 
     func show(_ message: String, icon: String = "checkmark.circle.fill", duration: TimeInterval = 1.6) {
         let theme = themeProvider()
@@ -58,13 +58,33 @@ private struct ToastView: View {
     let message: String
     let icon: String
     let theme: Theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var landed = false
+
+    private var problem: Bool { icon.hasPrefix("exclamationmark") || icon.hasPrefix("xmark") }
+
+    /// The magpie brings good news. Problems keep a plain warning sign.
+    private var pose: Magpie.Pose? {
+        switch icon {
+        case "checkmark.circle.fill", "doc.on.doc.fill", "text.viewfinder", "wand.and.stars", "person.fill": return .fly
+        case "key.fill", "lock.open.fill", "touchid", "ellipsis.rectangle", "checkmark.shield.fill": return .key
+        case "lock.fill": return .sleep
+        default: return nil
+        }
+    }
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(theme.font(size: 15, weight: .semibold))
-                .foregroundStyle(theme.accent)
-            Text(theme.id == .phosphor ? "> " + message.lowercased() : message)
+            if let pose {
+                Magpie(pose: pose, height: 40)
+                    .offset(x: landed ? 0 : -16, y: landed ? 0 : 7)
+                    .padding(.vertical, -9).padding(.leading, -8).padding(.trailing, pose == .fly ? -4 : -12)
+            } else {
+                Image(systemName: icon)
+                    .font(theme.font(size: 15, weight: .semibold))
+                    .foregroundStyle(problem ? theme.warning : theme.accent)
+            }
+            Text(message)
                 .font(theme.font(size: 13, weight: .medium))
                 .foregroundStyle(theme.text)
                 .lineLimit(2)
@@ -75,5 +95,6 @@ private struct ToastView: View {
         .environment(\.theme, theme)
         .padding(8)
         .fixedSize()
+        .onAppear { withAnimation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.3)) { landed = true } }
     }
 }

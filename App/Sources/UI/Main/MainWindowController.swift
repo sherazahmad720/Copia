@@ -5,6 +5,7 @@ import SwiftUI
 final class MainWindowController: NSObject, NSWindowDelegate {
     private unowned let env: AppEnvironment
     private var window: NSWindow?
+    let undoManager = UndoManager()
 
     init(env: AppEnvironment) {
         self.env = env
@@ -30,12 +31,16 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isReleasedWhenClosed = false
-        w.minSize = NSSize(width: 940, height: 600)
+        w.minSize = NSSize(width: 980, height: 600)
         w.setFrameAutosaveName("CopiaMainWindow")
         if w.frame.origin == .zero { w.center() }
         w.delegate = self
         w.contentView = NSHostingView(rootView: MainRoot(env: env))
         return w
+    }
+
+    nonisolated func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
+        MainActor.assumeIsolated { undoManager }
     }
 
     nonisolated func windowWillClose(_ notification: Notification) {
@@ -68,6 +73,7 @@ struct MainView: View {
         HStack(spacing: 0) {
             Sidebar(env: env)
                 .frame(width: 210)
+                .layoutPriority(1)
             Rectangle().fill(theme.border).frame(width: 1)
             Group {
                 switch env.section {
@@ -77,11 +83,12 @@ struct MainView: View {
                 case .settings: SettingsScreen(env: env)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(theme.glass ? theme.background.opacity(0.45) : .clear)
+            // minWidth 0: a screen that wants more room is clipped on its right, never over the sidebar.
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
         }
-        .frame(minWidth: 940, minHeight: 600)
-        .background(ThemedBackdrop())
+        .frame(minWidth: 980, minHeight: 600)
+        .background(theme.background)
         .ignoresSafeArea()
         .sheet(isPresented: $env.showOnboarding) {
             OnboardingView(env: env).themed(theme)
@@ -101,31 +108,54 @@ struct MainView: View {
 private struct Sidebar: View {
     @Bindable var env: AppEnvironment
     @Environment(\.theme) private var theme
+    @State private var justCaught = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 10) {
                 AppLogo(size: 30)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Copia").font(theme.display(17, .bold)).foregroundStyle(theme.text)
-                        .textCase(theme.displayUppercase ? .uppercase : nil)
-                    Text("Private & local").font(theme.font(size: 9.5)).foregroundStyle(theme.textTertiary)
+                    Text("Copia").font(theme.display(18, .bold)).foregroundStyle(theme.text)
+                    Text("Private & local").font(theme.font(size: 10.5)).foregroundStyle(theme.textTertiary)
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 42).padding(.bottom, 18)
+            .padding(.horizontal, 10).padding(.top, 42).padding(.bottom, 16)
 
             ForEach(MainSection.allCases) { s in
                 SidebarItem(section: s, selected: env.section == s, badge: badge(for: s)) { env.section = s }
             }
+            if !env.permissions.accessibilityGranted { accessibilityCard.padding(.top, 10) }
             Spacer()
-            statusCard
         }
         .padding(.horizontal, 10)
-        .padding(.bottom, 12)
-        .frame(maxHeight: .infinity)
-        .background {
-            if theme.glass { ZStack { Rectangle().fill(.ultraThinMaterial); theme.sidebar } } else { theme.sidebar }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(alignment: .bottom) { nest }
+        .background(theme.sidebar)
+        .overlay(alignment: .bottom) { statusRows }
+        .clipped()
+        .task(id: env.clipboard.lastCaught) {
+            // The paper stays in its beak just long enough to notice.
+            guard let t = env.clipboard.lastCaught, Date().timeIntervalSince(t) < 2 else { return }
+            justCaught = true
+            try? await Task.sleep(for: .seconds(2.6))
+            if !Task.isCancelled { justCaught = false }
         }
+    }
+
+    /// The magpie on its hill. It catches what you copy, holds the key while the vault is open, and naps when it has nothing to do.
+    private var nest: some View {
+        let width: CGFloat = 256
+        return Hills().frame(width: width, height: width / Hills.ratio)
+            .overlay(alignment: .bottomLeading) {
+                Magpie(pose: pose, height: 88).padding(.leading, 44).padding(.bottom, 50)
+            }
+    }
+
+    private var pose: Magpie.Pose {
+        if env.monitor.isPaused { return .sleep }
+        if justCaught { return .carry }
+        if env.section == .vault && env.vault.state != .missing { return env.vault.isUnlocked ? .key : .sleep }
+        return .alert
     }
 
     private func badge(for s: MainSection) -> String? {
@@ -142,43 +172,47 @@ private struct Sidebar: View {
         }
     }
 
-    @ViewBuilder private var statusCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !env.permissions.accessibilityGranted {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Accessibility needed", systemImage: "exclamationmark.triangle.fill")
-                        .font(theme.font(size: 11.5, weight: .semibold)).foregroundStyle(theme.warning)
-                    Text("Required to paste for you and to expand snippets.")
-                        .font(theme.font(size: 10.5)).foregroundStyle(theme.textSecondary)
-                    Button("Grant access") { env.permissions.request() }
-                        .buttonStyle(PrimaryButtonStyle())
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(theme.warning.opacity(0.12)))
+    private var accessibilityCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Accessibility needed", systemImage: "exclamationmark.triangle.fill")
+                .font(theme.font(size: 11.5, weight: .semibold)).foregroundStyle(theme.warning)
+            Text("Required to paste for you and to expand snippets.")
+                .font(theme.font(size: 11)).foregroundStyle(theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            Button("Grant access") { env.permissions.request() }.buttonStyle(PrimaryButtonStyle())
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: theme.rowRadius).fill(theme.elevated))
+    }
+
+    /// Written on the hill itself, so always light on dark.
+    private var statusRows: some View {
+        VStack(spacing: 5) {
+            status(env.monitor.isPaused ? "pause.fill" : "circle.fill", env.monitor.isPaused ? "Capture paused" : "Capturing",
+                   action: env.monitor.isPaused ? "Resume" : "Pause") {
+                env.monitor.isPaused ? env.monitor.resume() : env.monitor.pause(for: nil)
+                env.statusBar?.refresh()
             }
-            HStack(spacing: 6) {
-                Circle().fill(env.monitor.isPaused ? theme.warning : theme.success).frame(width: 7, height: 7)
-                Text(env.monitor.isPaused ? "Capture paused" : "Capturing clipboard")
-                    .font(theme.font(size: 11)).foregroundStyle(theme.textSecondary)
-                Spacer()
-                Button(env.monitor.isPaused ? "Resume" : "Pause") {
-                    env.monitor.isPaused ? env.monitor.resume() : env.monitor.pause(for: nil)
-                    env.statusBar?.refresh()
-                }
-                .buttonStyle(.plain).font(theme.font(size: 11, weight: .semibold)).foregroundStyle(theme.accent)
-            }
-            HStack(spacing: 6) {
-                Image(systemName: env.vault.isUnlocked ? "lock.open.fill" : "lock.fill")
-                    .font(theme.font(size: 10)).foregroundStyle(env.vault.isUnlocked ? theme.success : theme.textTertiary)
-                Text(env.vault.isUnlocked ? "Vault unlocked" : "Vault locked").font(theme.font(size: 11)).foregroundStyle(theme.textSecondary)
-                Spacer()
-                if env.vault.isUnlocked {
-                    Button("Lock") { env.vault.lock() }.buttonStyle(.plain)
-                        .font(theme.font(size: 11, weight: .semibold)).foregroundStyle(theme.accent)
-                }
+            status(env.vault.isUnlocked ? "lock.open.fill" : "lock.fill", env.vault.isUnlocked ? "Vault unlocked" : "Vault locked",
+                   action: env.vault.isUnlocked ? "Lock" : nil) { env.vault.lock() }
+        }
+        .padding(.leading, 16).padding(.trailing, 10).padding(.bottom, 10)
+    }
+
+    private func status(_ symbol: String, _ text: String, action: String?, run: @escaping () -> Void) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: symbol == "circle.fill" ? 6 : 9, weight: .bold)).frame(width: 11)
+            Text(text).font(theme.font(size: 11, weight: .medium)).lineLimit(1)
+            Spacer()
+            if let action {
+                Button(action: run) {
+                    Text(action).font(theme.font(size: 10.5, weight: .semibold)).padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Capsule().fill(.black.opacity(0.24))).contentShape(Capsule())
+                }.buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 4)
+        .foregroundStyle(.white)
+        .frame(height: 18)
     }
 }
 
@@ -193,8 +227,8 @@ private struct SidebarItem: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                IconTile(symbol: section.symbol, size: 24, tint: selected ? nil : theme.textSecondary,
-                         fillOverride: theme.id == .riso ? (selected ? Color(hex: 0x2B45FF) : .white) : nil)
+                Image(systemName: section.symbol).font(theme.font(size: 13, weight: .semibold)).frame(width: 20)
+                    .foregroundStyle(selected ? theme.accent : theme.textSecondary)
                 Text(section.label).font(theme.font(size: 13, weight: selected ? .semibold : .medium))
                     .foregroundStyle(selected ? theme.text : theme.textSecondary)
                 Spacer()
@@ -203,12 +237,9 @@ private struct SidebarItem: View {
                         .foregroundStyle(badge == "!" ? theme.warning : theme.textTertiary)
                 }
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
+            .padding(.horizontal, 10).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: theme.rowRadius, style: .continuous)
-                .fill(selected ? (theme.id == .riso ? Color.white : theme.selection) : (hover ? theme.surfaceHover.opacity(0.6) : .clear))
-                .shadow(color: selected && theme.selectionGlow ? theme.accent.opacity(0.4) : .clear, radius: 10))
-            .overlay(selected && theme.id == .riso ? Rectangle().stroke(theme.border, lineWidth: 2) : nil)
-            .overlay(alignment: .leading) { if selected && theme.id == .phosphor { Rectangle().fill(theme.accent).frame(width: 2) } }
+                .fill(selected ? (theme.isDark ? theme.selection : theme.surface) : (hover ? theme.surface.opacity(0.5) : .clear)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -235,8 +266,7 @@ struct ScreenHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(theme.display(theme.id == .riso ? 26 : 21, .bold)).foregroundStyle(theme.text)
-                    .textCase(theme.displayUppercase ? .uppercase : nil)
+                Text(title).font(theme.display(23, .bold)).foregroundStyle(theme.text).accessibilityAddTraits(.isHeader)
                 if !subtitle.isEmpty { Text(subtitle).font(theme.font(size: 12)).foregroundStyle(theme.textSecondary) }
             }
             Spacer()

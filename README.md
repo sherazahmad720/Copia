@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/demo.gif" width="880" alt="Copia searching clipboard history, then showing snippets, 2FA codes, the vault and four themes">
+  <img src="docs/media/demo.gif" width="880" alt="Copia searching clipboard history, then showing snippets, 2FA codes, the vault and the night look">
 </p>
 
 ## Why
@@ -60,15 +60,16 @@ it before moving your passwords in.
 You don't have to take the "no network" claim on trust either. Search the source for `URLSession` or
 `HttpClient`: there are no results.
 
-## Four themes, not four colours
+## Meet the magpie
 
-Each theme changes the fonts, icons, shapes and spacing.
+Magpies collect things and keep them, so Copia has one. It leans in when you search, carries off what you copy,
+holds the key when your vault is open and sleeps when it's locked. It follows your system's light or dark
+setting, or you can pick day or night, and it keeps still if you've turned animations off.
 
-| Aurora Glass | Folio |
+| Day | Night |
 |---|---|
-| ![Aurora Glass theme showing the vault](docs/media/main-aurora-vault.png) | ![Folio theme showing clipboard history](docs/media/main-folio-clipboard.png) |
-| **Phosphor** | **Riso Pop** |
-| ![Phosphor theme showing snippets](docs/media/main-phosphor-snippets.png) | ![Riso Pop theme showing the vault](docs/media/main-riso-vault.png) |
+| ![Clipboard history by day](docs/media/main-day-clipboard.png) | ![The vault by night](docs/media/main-night-vault.png) |
+| ![Snippets by day](docs/media/main-day-snippets.png) | ![2FA codes by night](docs/media/panel-night-codes.png) |
 
 ## Shortcuts
 
@@ -83,6 +84,8 @@ All of these can be changed in Settings.
 | Paste / paste as plain text | `↩` / `⇧↩` | `Enter` / `Shift+Enter` |
 | Paste item 1–9 | `⌘1…9` | `Ctrl+1…9` |
 | Pin · actions · next tab | `⌘P` · `⌘K` · `⇥` | `Ctrl+P` · `Ctrl+K` · `Tab` |
+| Change the filter | `←` `→` | `←` `→` |
+| Delete · undo delete | `⌘⌫` · `⌘Z` | `Ctrl+Del` · `Ctrl+Z` |
 | Expand a snippet | `///keyword` | `///keyword` |
 
 <details>
@@ -133,5 +136,5 @@ are **sites where the extension doesn't fill** and **apps where snippets don't e
 
 ## License
 
-[MIT](LICENSE). App icon and theme backgrounds were generated with Google Gemini. Windows builds use
+[MIT](LICENSE). The app icon, the magpie and its landscapes were generated with Google Gemini. Windows builds use
 [QRCoder](https://github.com/codebude/QRCoder) (MIT) and [ZXing.Net](https://github.com/micjahn/ZXing.Net) (Apache-2.0).

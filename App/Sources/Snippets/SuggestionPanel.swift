@@ -6,7 +6,7 @@ import SwiftUI
 final class SuggestionPanelController {
     private unowned let engine: SnippetEngine
     private var panel: NSPanel?
-    var themeProvider: () -> Theme = { .folio }
+    var themeProvider: () -> Theme = { .day }
 
     init(engine: SnippetEngine) { self.engine = engine }
 
@@ -56,7 +56,7 @@ private struct SuggestionListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "text.badge.plus").foregroundStyle(theme.accent)
+                Image(systemName: "character.cursor.ibeam").foregroundStyle(theme.accent)
                 Text(engine.trigger + engine.query)
                     .font(theme.font(size: 12, weight: .semibold, design: .monospaced))
                     .foregroundStyle(theme.text)
@@ -99,11 +99,8 @@ private struct SuggestionListView: View {
 
     private func row(_ s: Snippet, selected: Bool) -> some View {
         HStack(spacing: 10) {
-            Text(s.keyword)
-                .font(theme.font(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(selected ? theme.accentText : theme.accent)
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 5).fill(selected ? theme.accent : theme.accentSoft))
+            // The keyword leads here because it's what you're typing; a shared column keeps titles aligned.
+            KeywordChip(keyword: s.keyword, strong: selected).frame(minWidth: 84, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.displayTitle).font(theme.font(size: 12.5, weight: .medium)).foregroundStyle(theme.text).lineLimit(1)
                 Text(s.preview).font(theme.font(size: 11)).foregroundStyle(theme.textSecondary).lineLimit(1)
@@ -117,9 +114,7 @@ private struct SuggestionListView: View {
 
     private func hint(_ key: String, _ label: String) -> some View {
         HStack(spacing: 4) {
-            Text(key).font(theme.font(size: 10, weight: .semibold)).foregroundStyle(theme.textSecondary)
-                .padding(.horizontal, 4).padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 4).stroke(theme.border))
+            KeyCap(key)
             Text(label).font(theme.font(size: 10.5)).foregroundStyle(theme.textTertiary)
         }
     }

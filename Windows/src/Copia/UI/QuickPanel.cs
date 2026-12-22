@@ -26,6 +26,12 @@ public sealed class QuickPanel : Window
     private bool _showPreview;
     private PasswordBox? _unlockBox;
     private TextBlock? _unlockError;
+    private readonly Magpie _bird = new(Pose.Alert, 46);
+    private readonly ContentControl _hints = new();
+    private readonly ContentControl _actionHost = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 26, 56) };
+    private ColumnDefinition _listCol = new(), _previewCol = new();
+    private FrameworkElement? _divider;
+    private StackPanel _pills = new();
 
     public QuickPanel(AppServices s)
     {
@@ -52,8 +58,14 @@ public sealed class QuickPanel : Window
 
         Deactivated += (_, _) => { if (IsVisible) Hide(); };
         PreviewKeyDown += OnKey;
-        s.Clipboard.Changed += () => { if (IsVisible && _mode == PanelMode.Clipboard) Refresh(keepSelection: true); };
-        s.Vault.Changed += () => { if (IsVisible && _mode is PanelMode.Vault or PanelMode.Codes) Rebuild(); };
+        s.Clipboard.Changed += () =>
+        {
+            if (!IsVisible || _mode != PanelMode.Clipboard) return;
+            if (!Filters().Contains(_filter)) _filter = new ClipFilter.All();   // its last item is gone
+            FillPills();
+            Refresh(keepSelection: true);
+        };
+        s.Vault.Changed += () => { if (IsVisible && _mode is (PanelMode.Vault or PanelMode.Codes)) Rebuild(); };
         Rebuild();
     }
 
@@ -81,6 +93,7 @@ public sealed class QuickPanel : Window
 
     public new void Hide()
     {
+        CloseActions();
         if (_s.Settings.Value.PanelPosition == PanelPosition.LastPosition) _s.Settings.Update(x => x.LastPanelOrigin = new[] { Left, Top });
         base.Hide();
     }
@@ -113,7 +126,7 @@ public sealed class QuickPanel : Window
 
     public void Rebuild()
     {
-        var t = ThemeManager.Current;
+        CloseActions();
         var root = new DockPanel();
 
         // header tabs
@@ -126,16 +139,16 @@ public sealed class QuickPanel : Window
                 PanelMode.Codes => ("Codes", Ui.G.Clock), _ => ("Vault", Ui.G.Shield)
             };
             var on = m == _mode;
-            var g = Ui.Glyph(glyph, 12, on ? "Text" : "TextTertiary"); g.Margin = new Thickness(0, 0, 6, 0);
-            var tab = new Border { Child = Ui.Row(g, Ui.Text(label, 12, FontWeights.SemiBold, on ? "Text" : "TextTertiary")), Padding = new Thickness(10, 5, 10, 5), Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 4, 0) };
+            var g = Ui.Glyph(glyph, 12, on ? "Text" : "TextSecondary"); g.Margin = new Thickness(0, 0, 6, 0);
+            var tab = new Border { Child = Ui.Row(g, Ui.Text(label, 12, FontWeights.SemiBold, on ? "Text" : "TextSecondary")), Padding = new Thickness(10, 5, 10, 5), Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 4, 0) };
             tab.SetResourceReference(Border.CornerRadiusProperty, "RadiusButton");
-            if (on) { tab.SetResourceReference(Border.BackgroundProperty, t.KindTags ? "Warning" : "Surface"); if (t.KindTags) tab.Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xE1, 0x4D)); tab.SetResourceReference(Border.BorderBrushProperty, "Border"); tab.BorderThickness = new Thickness(t.Id == "riso" ? 2 : 1); }
+            if (on) { tab.SetResourceReference(Border.BackgroundProperty, "Surface"); tab.SetResourceReference(Border.BorderBrushProperty, "Border"); tab.BorderThickness = new Thickness(1); }
             var mm = m;
             tab.MouseLeftButtonUp += (_, _) => { _mode = mm; Rebuild(); FocusInput(); };
             tabs.Children.Add(tab);
         }
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        if (_mode == PanelMode.Clipboard && _s.Monitor.IsPaused) right.Children.Add(Ui.Text("Paused", 11, FontWeights.Medium, "Warning"));
+        if (_mode == PanelMode.Clipboard && _s.Monitor.IsPaused) { var paused = Ui.Text("Paused", 11, FontWeights.Medium, "Warning"); paused.VerticalAlignment = VerticalAlignment.Center; right.Children.Add(paused); }
         if (ModeNeedsVault(_mode) && _s.Vault.IsUnlocked && !_s.Settings.Value.KeepVaultUnlocked)
             right.Children.Add(Ui.IconButton(Ui.G.Unlock, () => _s.Vault.Lock(), "Lock vault (Ctrl+L)", "Success", 12));
         right.Children.Add(Ui.IconButton(_showPreview ? Ui.G.Window : Ui.G.Doc, TogglePreview, "Toggle preview (Ctrl+Y)", "TextSecondary", 12));
@@ -149,7 +162,7 @@ public sealed class QuickPanel : Window
         // search
         var placeholder = _mode switch
         {
-            PanelMode.Clipboard => $"Search {_s.Clipboard.Items.Count} clipboard items",
+            PanelMode.Clipboard => "Search " + Words.Counted(_s.Clipboard.Items.Count, "clipboard item"),
             PanelMode.Snippets => "Search snippets",
             PanelMode.Codes => _s.Vault.IsUnlocked ? "Search 2FA codes" : "Vault is locked",
             _ => _s.Vault.IsUnlocked ? "Search vault or #tag" : "Vault is locked",
@@ -158,35 +171,34 @@ public sealed class QuickPanel : Window
         _search = box;
         _search.IsEnabled = !(ModeNeedsVault(_mode) && !_s.Vault.IsUnlocked);
         _search.TextChanged += (_, _) => Refresh(keepSelection: false);
-        searchView.Margin = new Thickness(12, 0, 12, 8);
-        DockPanel.SetDock(searchView, Dock.Top);
-        root.Children.Add(searchView);
+        // The magpie perches on the search field.
+        Ui.Detach(_bird);
+        _bird.HorizontalAlignment = HorizontalAlignment.Right; _bird.VerticalAlignment = VerticalAlignment.Top;
+        _bird.Margin = new Thickness(0, -46, 104, 0);
+        var sky = Art.SkyLight(17);
+        sky.HorizontalAlignment = HorizontalAlignment.Right; sky.VerticalAlignment = VerticalAlignment.Top;
+        sky.Margin = new Thickness(0, -66, 126, 0);
+        sky.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = _bird });
+        var searchRow = new Grid { Margin = new Thickness(12, 0, 12, 10), Children = { searchView, sky, _bird } };
+        DockPanel.SetDock(searchRow, Dock.Top);
+        root.Children.Add(searchRow);
 
         if (_mode == PanelMode.Clipboard)
         {
-            var pills = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 8) };
-            var filters = new List<ClipFilter> { new ClipFilter.All(), new ClipFilter.Pinned(), new ClipFilter.OfKind(ClipKind.Text), new ClipFilter.OfKind(ClipKind.Link), new ClipFilter.OfKind(ClipKind.Image), new ClipFilter.OfKind(ClipKind.File), new ClipFilter.OfKind(ClipKind.Color) };
-            filters.AddRange(_s.Clipboard.AllTags.Take(6).Select(x => (ClipFilter)new ClipFilter.Tag(x)));
-            foreach (var f in filters) { var ff = f; pills.Children.Add(Ui.Pill(f.Label, f == _filter, () => { _filter = ff; Rebuild(); FocusInput(); })); }
-            var sv = new ScrollViewer { Content = pills, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            _pills = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 8) };
+            FillPills();
+            var sv = new ScrollViewer { Content = _pills, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
             DockPanel.SetDock(sv, Dock.Top);
             root.Children.Add(sv);
         }
 
         // footer
         var footer = new DockPanel { Margin = new Thickness(14, 7, 14, 7) };
-        var hints = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var (k, l) in _mode switch
-        {
-            PanelMode.Clipboard => new[] { ("↵", "Paste"), ("Shift+↵", "Plain"), ("Ctrl+P", "Pin"), ("Ctrl+Del", "Delete") },
-            PanelMode.Snippets => new[] { ("↵", "Insert"), ("Ctrl+C", "Copy") },
-            PanelMode.Codes => new[] { ("↵", "Type code"), ("Ctrl+C", "Copy"), ("Ctrl+1–9", "Quick") },
-            _ => new[] { ("↵", "Password"), ("Shift+↵", "User"), ("Alt+↵", "Code"), ("Ctrl+↵", "Fill") },
-        }) hints.Children.Add(Ui.KeyHint(k, l));
-        var rightHints = Ui.Row(Ui.KeyHint("Ctrl+K", "Actions"), Ui.KeyHint("Tab", "Switch"));
+        var rightHints = Locked ? Ui.Row(Ui.KeyHint("Tab", "Switch")) : Ui.Row(Ui.KeyHint("Ctrl+K", "Actions"), Ui.KeyHint("Tab", "Switch"));
         DockPanel.SetDock(rightHints, Dock.Right);
-        footer.Children.Add(rightHints); footer.Children.Add(hints);
-        var footerWrap = new Border { Child = footer };
+        footer.Children.Add(rightHints); footer.Children.Add(Ui.Detach(_hints));
+        var footerWrap = new Border { Child = footer, CornerRadius = new CornerRadius(0, 0, ThemeSpec.CardRadius - 1, ThemeSpec.CardRadius - 1) };
+        footerWrap.SetResourceReference(Border.BackgroundProperty, "Footer");
         footerWrap.SetResourceReference(Border.BorderBrushProperty, "Border");
         footerWrap.BorderThickness = new Thickness(0, 1, 0, 0);
         DockPanel.SetDock(footerWrap, Dock.Bottom);
@@ -194,30 +206,63 @@ public sealed class QuickPanel : Window
 
         // body: list + preview
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = _showPreview ? new GridLength(360) : new GridLength(1, GridUnitType.Star) });
-        if (_showPreview) { grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); }
+        _listCol = new ColumnDefinition(); _previewCol = new ColumnDefinition();
+        grid.ColumnDefinitions.Add(_listCol); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(_previewCol);
         _body.Content = ModeNeedsVault(_mode) && !_s.Vault.IsUnlocked ? LockView() : Ui.Detach(_list);
         _list.Padding = new Thickness(6);
         Grid.SetColumn(_body, 0);
         grid.Children.Add(Ui.Detach(_body));
-        if (_showPreview)
-        {
-            var div = Ui.Divider(true); Grid.SetColumn(div, 1); grid.Children.Add(div);
-            Grid.SetColumn(_preview, 2); grid.Children.Add(Ui.Detach(_preview));
-        }
+        _divider = Ui.Divider(true); Grid.SetColumn(_divider, 1); grid.Children.Add(_divider);
+        Grid.SetColumn(_preview, 2); grid.Children.Add(Ui.Detach(_preview));
         var bodyWrap = new Border { Child = grid };
         bodyWrap.SetResourceReference(Border.BorderBrushProperty, "Border");
         bodyWrap.BorderThickness = new Thickness(0, 1, 0, 0);
         root.Children.Add(bodyWrap);
 
-        var frame = new Border { Child = root, Margin = new Thickness(12) };
-        frame.SetResourceReference(Border.BackgroundProperty, "BackdropBrush");
+        // Sky at the top, clearing into the page.
+        var backdrop = new Border { Height = 170, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(ThemeSpec.CardRadius - 1, ThemeSpec.CardRadius - 1, 0, 0) };
+        backdrop.SetResourceReference(Border.BackgroundProperty, "Sky");
+        var frame = new Border { Child = new Grid { Children = { backdrop, root } }, Margin = new Thickness(12), BorderThickness = new Thickness(1) };
+        frame.SetResourceReference(Border.BackgroundProperty, "Bg");
         frame.SetResourceReference(Border.BorderBrushProperty, "Border");
-        frame.BorderThickness = new Thickness(t.Id == "riso" ? 2.5 : 1);
-        frame.CornerRadius = new CornerRadius(Math.Max(t.CardRadius, t.Id == "riso" ? 0 : 12));
+        frame.SetResourceReference(Border.CornerRadiusProperty, "RadiusCard");
         frame.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Opacity = 0.35, Direction = 270 };
-        Content = frame;
+        Content = new Grid { Children = { frame, Ui.Detach(_actionHost) } };
         Refresh(keepSelection: false);
+    }
+
+    private bool Locked => ModeNeedsVault(_mode) && !_s.Vault.IsUnlocked;
+
+    private List<ClipFilter> Filters() => _s.Clipboard.UsedFilters(maxTags: 6);
+
+    private void FillPills()
+    {
+        _pills.Children.Clear();
+        foreach (var f in Filters()) { var ff = f; _pills.Children.Add(Ui.Pill(f.Label, f == _filter, () => SetFilter(ff))); }
+    }
+
+    private void SetFilter(ClipFilter f)
+    {
+        _filter = f;
+        FillPills();
+        Refresh(keepSelection: false);
+        if (Filters().IndexOf(f) is var i && i >= 0) (_pills.Children[i] as FrameworkElement)?.BringIntoView();
+        FocusInput();
+    }
+
+    private void FillHints()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (k, l) in _mode switch
+        {
+            _ when Locked => new[] { ("↵", "Unlock") },
+            PanelMode.Clipboard => new[] { ("↵", "Paste"), ("Shift+↵", "Plain"), ("Ctrl+P", (Selected?.Item as ClipItem)?.IsPinned == true ? "Unpin" : "Pin"),
+                _s.Clipboard.CanUndoDelete && _search.Text.Length == 0 ? ("Ctrl+Z", "Undo delete") : ("Ctrl+Del", "Delete") },
+            PanelMode.Snippets => new[] { ("↵", "Insert"), ("Ctrl+C", "Copy") },
+            PanelMode.Codes => new[] { ("↵", "Type code"), ("Ctrl+C", "Copy"), ("Ctrl+1–9", "Quick") },
+            _ => new[] { ("↵", "Password"), ("Shift+↵", "User"), ("Alt+↵", "Code"), ("Ctrl+↵", "Fill") },
+        }) row.Children.Add(Ui.KeyHint(k, l));
+        _hints.Content = row;
     }
 
     private void TogglePreview()
@@ -243,26 +288,29 @@ public sealed class QuickPanel : Window
                 ? _s.Vault.Items.Where(i => i.Matches(q)).OrderByDescending(i => i.Favorite).ThenByDescending(i => i.LastUsedAt ?? i.UpdatedAt)
                 : Enumerable.Empty<VaultItem>(),
         };
-        var list = items.Select((x, i) => (object)new RowData(x, i, _mode)).ToList();
+        var list = items.Select((x, i) => (object)new RowData(x, i, _mode, q)).ToList();
         var old = _list.SelectedIndex;
         _list.ItemsSource = list;
         _list.SelectedIndex = list.Count == 0 ? -1 : (keepSelection ? Math.Clamp(old, 0, list.Count - 1) : 0);
-        if (list.Count == 0 && !(ModeNeedsVault(_mode) && !_s.Vault.IsUnlocked))
+        if (list.Count == 0 && !Locked)
         {
-            _body.Content = Ui.EmptyState(_mode switch { PanelMode.Clipboard => Ui.G.Clipboard, PanelMode.Snippets => Ui.G.Snippet, PanelMode.Codes => Ui.G.Clock, _ => Ui.G.Key },
-                q.Length > 0 ? "No matches" : _mode switch
-                {
-                    PanelMode.Clipboard => "Nothing copied yet", PanelMode.Snippets => "No snippets", PanelMode.Codes => "No 2FA codes yet", _ => "Vault is empty"
-                },
-                q.Length > 0 ? "" : _mode switch
-                {
-                    PanelMode.Clipboard => "Copy anything — text, links, images, files — and it shows up here.",
-                    PanelMode.Snippets => $"Create snippets in Copia, then type {_s.Settings.Value.SnippetTrigger}keyword anywhere.",
-                    PanelMode.Codes => "Import from Google Authenticator in Copia → Vault → Import.",
-                    _ => "Add logins in Copia or save them from Chrome."
-                });
+            _body.Content = q.Length > 0 ? Ui.EmptyState(Pose.Search, "No matches") : _mode switch
+            {
+                PanelMode.Clipboard => Ui.EmptyState(Pose.Alert, "Nothing copied yet", "Copy anything — text, links, images, files — and it shows up here."),
+                PanelMode.Snippets => Ui.EmptyState(Pose.Carry, "No snippets", $"Create snippets in Copia, then type {_s.Settings.Value.SnippetTrigger}keyword anywhere."),
+                PanelMode.Codes => Ui.EmptyState(Pose.Key, "No 2FA codes yet", "Import from Google Authenticator in Copia → Vault → Import."),
+                _ => Ui.EmptyState(Pose.Key, "Vault is empty", "Add logins in Copia or save them from Chrome."),
+            };
         }
-        else if (!(ModeNeedsVault(_mode) && !_s.Vault.IsUnlocked) && !ReferenceEquals(_body.Content, _list)) _body.Content = Ui.Detach(_list);
+        else if (!Locked && !ReferenceEquals(_body.Content, _list)) _body.Content = Ui.Detach(_list);
+
+        // With nothing to preview, the message gets the whole width and the bird stands there instead.
+        var split = _showPreview && !Locked && list.Count > 0;
+        _listCol.Width = split ? new GridLength(360) : new GridLength(1, GridUnitType.Star);
+        _previewCol.Width = split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        if (_divider != null) _divider.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        _bird.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        _bird.Pose = q.Length > 0 ? Pose.Search : ModeNeedsVault(_mode) ? Pose.Key : _s.Monitor.IsPaused ? Pose.Sleep : Pose.Alert;
         UpdatePreview();
     }
 
@@ -270,22 +318,22 @@ public sealed class QuickPanel : Window
 
     private void UpdatePreview()
     {
-        if (!_showPreview) return;
-        _preview.Content = Selected is RowData r ? Previews.For(_s, r.Item, compact: true) : null;
+        FillHints();
         if (Selected != null) _list.ScrollIntoView(Selected);
+        if (_showPreview) _preview.Content = Selected is RowData r ? Previews.For(_s, r.Item, compact: true, r.Query) : null;
     }
 
     private FrameworkElement LockView()
     {
         var col = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var icon = Ui.IconTile(Ui.G.Shield, 56); icon.HorizontalAlignment = HorizontalAlignment.Center; col.Children.Add(icon);
+        col.Children.Add(new Magpie(_s.Vault.State == VaultState.Missing ? Pose.Key : Pose.Sleep, 96) { HorizontalAlignment = HorizontalAlignment.Center });
         if (_s.Vault.State == VaultState.Missing)
         {
-            var t = Ui.Text("No vault yet", 14, FontWeights.SemiBold); t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 12, 0, 10); col.Children.Add(t);
+            var t = Ui.Text("No vault yet", 15, FontWeights.SemiBold, font: "FontDisplay"); t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 12, 0, 10); col.Children.Add(t);
             col.Children.Add(Ui.Button("Create your vault…", () => { Hide(); _s.OpenMain(Section.Vault); }, Ui.Kind.Primary));
             return col;
         }
-        var title = Ui.Text("Vault locked", 14, FontWeights.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 12, 0, 10);
+        var title = Ui.Text("Vault locked", 15, FontWeights.SemiBold, font: "FontDisplay"); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 12, 0, 10);
         col.Children.Add(title);
         _unlockBox = new PasswordBox { Width = 240, Background = Brushes.Transparent, BorderThickness = new Thickness(0), FontSize = 13 };
         _unlockBox.SetResourceReference(Control.ForegroundProperty, "Text");
@@ -320,8 +368,9 @@ public sealed class QuickPanel : Window
         var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         var alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        var locked = ModeNeedsVault(_mode) && !_s.Vault.IsUnlocked;
+        var locked = Locked;
         var n = _list.Items.Count;
+        if (_actions != null) { ActionKey(key, ctrl, e); return; }
 
         switch (key)
         {
@@ -332,6 +381,10 @@ public sealed class QuickPanel : Window
             case Key.Up when n > 0: _list.SelectedIndex = Math.Max(0, _list.SelectedIndex - 1); e.Handled = true; return;
             case Key.PageDown when n > 0: _list.SelectedIndex = Math.Min(n - 1, _list.SelectedIndex + 8); e.Handled = true; return;
             case Key.PageUp when n > 0: _list.SelectedIndex = Math.Max(0, _list.SelectedIndex - 8); e.Handled = true; return;
+            case Key.Left or Key.Right when _mode == PanelMode.Clipboard && _search.Text.Length == 0 && Keyboard.Modifiers == ModifierKeys.None:
+                var filters = Filters();
+                SetFilter(filters[(filters.IndexOf(_filter) + (key == Key.Left ? -1 : 1) + filters.Count) % filters.Count]);
+                e.Handled = true; return;
             case Key.Tab when !ctrl:
                 var modes = Enum.GetValues<PanelMode>();
                 _mode = modes[(Array.IndexOf(modes, _mode) + (shift ? -1 : 1) + modes.Length) % modes.Length];
@@ -351,8 +404,12 @@ public sealed class QuickPanel : Window
         switch (key)
         {
             case Key.K: ShowActions(); e.Handled = true; break;
+            case Key.Z when _mode == PanelMode.Clipboard && _search.Text.Length == 0 && _s.Clipboard.CanUndoDelete:
+                if (_s.Clipboard.UndoDelete() is Guid back) Select(back);
+                e.Handled = true; break;
             case Key.P when Selected?.Item is ClipItem c: _s.Clipboard.TogglePin(c.Id); e.Handled = true; break;
-            case Key.Delete or Key.Back when Selected?.Item is ClipItem c: _s.Clipboard.Delete(new[] { c.Id }); e.Handled = true; break;
+            // While searching, Ctrl+Backspace still deletes a word.
+            case Key.Delete or Key.Back when (key == Key.Delete || _search.Text.Length == 0) && Selected?.Item is ClipItem c: _s.Clipboard.DeleteWithUndo(new[] { c.Id }); e.Handled = true; break;
             case Key.C when _search.SelectionLength == 0 && Selected != null: CopySelected(); e.Handled = true; break;
             case Key.O: Hide(); OpenSelectedInMain(); e.Handled = true; break;
             case Key.Y: TogglePreview(); e.Handled = true; break;
@@ -360,6 +417,8 @@ public sealed class QuickPanel : Window
             case Key.OemComma: Hide(); _s.OpenSettings(); e.Handled = true; break;
         }
     }
+
+    private void Select(Guid clip) => _list.SelectedItem = _list.Items.OfType<RowData>().FirstOrDefault(r => r.Item is ClipItem c && c.Id == clip) ?? _list.SelectedItem;
 
     private void Primary(bool shift, bool alt, bool ctrl, bool _)
     {
@@ -474,68 +533,137 @@ public sealed class QuickPanel : Window
         _s.Paste.FillCredentials(v.Username, v.Password);
     }
 
+    private sealed record PanelAction(string Title, string Key, Action Run);
+    private List<PanelAction>? _actions;       // non-null while the action menu is open
+    private List<PanelAction> _shownActions = new();
+    private int _actionIndex;
+    private readonly StackPanel _actionRows = new();
+    private TextBox? _actionSearch;
+
+    /// Everything you can do with the selected item, searchable by typing.
     private void ShowActions()
     {
         if (Selected?.Item is not { } item) return;
-        var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.Center, PlacementTarget = this };
-        void Add(string label, Action a) { var mi = new MenuItem { Header = label }; mi.Click += (_, _) => a(); menu.Items.Add(mi); }
+        _actions = ActionsFor(item);
+        var (view, box) = Ui.SearchBox("Search actions");
+        _actionSearch = box;
+        box.TextChanged += (_, _) => { _actionIndex = 0; FillActions(); };
+        view.Margin = new Thickness(0, 0, 0, 6);
+        var scroll = Ui.Scroll(Ui.Detach(_actionRows));
+        scroll.MaxHeight = 290;
+        var card = Ui.Card(new StackPanel { Children = { view, scroll } }, 8, elevated: true);
+        card.Width = 330;
+        _actionHost.Content = card;
+        _actionIndex = 0;
+        FillActions();
+        Dispatcher.BeginInvoke(() => Keyboard.Focus(box), DispatcherPriority.Input);
+    }
+
+    private void CloseActions()
+    {
+        if (_actions == null) return;
+        _actions = null; _actionSearch = null;
+        _actionHost.Content = null;
+        FocusInput();
+    }
+
+    private void FillActions()
+    {
+        if (_actions == null) return;
+        var q = _actionSearch?.Text ?? "";
+        _shownActions = _actions.Where(a => SearchQuery.Matches(q, Array.Empty<string>(), a.Title)).ToList();
+        _actionRows.Children.Clear();
+        for (var i = 0; i < _shownActions.Count; i++)
+        {
+            var a = _shownActions[i];
+            var dock = new DockPanel();
+            var key = Ui.Text(a.Key, 10.5, null, "TextTertiary"); key.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(key, Dock.Right);
+            dock.Children.Add(key);
+            dock.Children.Add(Ui.Marked(a.Title, q, 12.5, FontWeights.Medium, a.Title == "Delete" ? "Danger" : "Text"));
+            var row = Ui.RowChrome(dock, i == _actionIndex);
+            row.Cursor = Cursors.Hand;
+            row.MouseLeftButtonUp += (_, e) => { e.Handled = true; RunAction(a); };
+            _actionRows.Children.Add(row);
+        }
+        if (_shownActions.Count == 0) { var none = Ui.Text("No matching actions", 12, null, "TextTertiary"); none.Margin = new Thickness(10); _actionRows.Children.Add(none); }
+        else (_actionRows.Children[_actionIndex] as FrameworkElement)?.BringIntoView();
+    }
+
+    private void RunAction(PanelAction a) { CloseActions(); a.Run(); }
+
+    private void ActionKey(Key key, bool ctrl, KeyEventArgs e)
+    {
+        var n = _shownActions.Count;
+        switch (key)
+        {
+            case Key.Escape: CloseActions(); break;
+            case Key.K when ctrl: CloseActions(); break;
+            case Key.Down when n > 0: _actionIndex = (_actionIndex + 1) % n; FillActions(); break;
+            case Key.Up when n > 0: _actionIndex = (_actionIndex - 1 + n) % n; FillActions(); break;
+            case Key.Enter when n > 0: RunAction(_shownActions[_actionIndex]); break;
+            case Key.Tab or Key.Enter: break;
+            default: return;   // typing goes to the search field
+        }
+        e.Handled = true;
+    }
+
+    private List<PanelAction> ActionsFor(object item)
+    {
+        var list = new List<PanelAction>();
+        void Add(string title, Action run, string key = "") => list.Add(new PanelAction(title, key, run));
         switch (item)
         {
             case ClipItem c:
-                Add("Paste\tEnter", () => { Hide(); _s.PasteItem(c, false); });
-                if (c.Kind is ClipKind.Text or ClipKind.Link or ClipKind.Color) Add("Paste as plain text\tShift+Enter", () => { Hide(); _s.PasteItem(c, true); });
-                Add("Copy\tCtrl+C", () => { _s.Copy(c); Hide(); Toast.Show("Copied"); });
-                Add(c.IsPinned ? "Unpin\tCtrl+P" : "Pin\tCtrl+P", () => _s.Clipboard.TogglePin(c.Id));
-                if (c.Text is { } text && c.Kind is ClipKind.Text or ClipKind.Link)
+                Add("Paste", () => { Hide(); _s.PasteItem(c, false); }, "Enter");
+                if (c.Kind is ClipKind.Text or ClipKind.Link or ClipKind.Color) Add("Paste as plain text", () => { Hide(); _s.PasteItem(c, true); }, "Shift+Enter");
+                Add("Copy", () => { _s.Copy(c); Hide(); Toast.Show("Copied"); }, "Ctrl+C");
+                Add(c.IsPinned ? "Unpin" : "Pin", () => _s.Clipboard.TogglePin(c.Id), "Ctrl+P");
+                if (c.Kind == ClipKind.Link && c.Text != null) Add("Open link", () => { Hide(); AppServices.OpenUrl(c.Text.Trim()); });
+                if (c.Kind == ClipKind.File && c.FilePaths.Length > 0) Add("Show in Explorer", () => { Hide(); AppServices.Reveal(c.FilePaths[0]); });
+                if (c.Kind == ClipKind.Image) Add("Extract text (OCR)", () => { Hide(); _s.RecognizeText(c); });
+                if (c.Text != null && c.Kind is ClipKind.Text or ClipKind.Link)
                 {
-                    var sub = new MenuItem { Header = "Paste as…" };
-                    foreach (var tr in Enum.GetValues<TextTransform>())
-                    {
-                        if (TextTransforms.Apply(tr, text) is { } outText && outText != text)
-                        { var mi = new MenuItem { Header = TextTransforms.Label(tr) }; mi.Click += (_, _) => { Hide(); _s.PasteText(outText); }; sub.Items.Add(mi); }
-                    }
-                    if (sub.Items.Count > 0) menu.Items.Add(sub);
                     Add("Save as snippet…", () => { Hide(); _s.SaveAsSnippet(c); });
                     Add("Move to vault as secure note…", () => { Hide(); _s.MoveToVault(c); });
                 }
-                if (c.Kind == ClipKind.Image) Add("Extract text (OCR)", () => { Hide(); _s.RecognizeText(c); });
-                if (c.Kind == ClipKind.Link && c.Text != null) Add("Open link", () => { Hide(); AppServices.OpenUrl(c.Text.Trim()); });
-                if (c.Kind == ClipKind.File && c.FilePaths.Length > 0) Add("Show in Explorer", () => { Hide(); AppServices.Reveal(c.FilePaths[0]); });
-                Add("Edit in Copia…\tCtrl+O", () => { Hide(); OpenSelectedInMain(); });
-                menu.Items.Add(new Separator());
-                Add("Delete\tCtrl+Del", () => _s.Clipboard.Delete(new[] { c.Id }));
+                Add("Edit in Copia…", () => { Hide(); OpenSelectedInMain(); }, "Ctrl+O");
+                Add("Delete", () => _s.Clipboard.DeleteWithUndo(new[] { c.Id }), "Ctrl+Del");
+                if (c.Text is { } text && c.Kind is ClipKind.Text or ClipKind.Link)
+                    foreach (var tr in Enum.GetValues<TextTransform>())
+                        if (TextTransforms.Apply(tr, c.Text!) is { } output && output != c.Text) Add("Paste as " + TextTransforms.Label(tr), () => { Hide(); _s.PasteText(output); });
                 break;
             case Snippet sn:
-                Add("Insert\tEnter", () => InsertSnippet(sn));
-                Add("Copy\tCtrl+C", () => { Hide(); _ = CopySnippet(sn); });
-                Add("Edit in Copia…\tCtrl+O", () => { Hide(); OpenSelectedInMain(); });
+                Add("Insert", () => InsertSnippet(sn), "Enter");
+                Add("Copy", () => { Hide(); _ = CopySnippet(sn); }, "Ctrl+C");
+                Add("Edit in Copia…", () => { Hide(); OpenSelectedInMain(); }, "Ctrl+O");
                 break;
             case VaultItem v:
                 if (v.Kind == VaultItemKind.Login)
                 {
-                    Add("Copy password\tEnter", () => VaultPrimary(v));
-                    Add("Copy username\tShift+Enter", () => { Hide(); _s.Paste.WriteText(v.Username); });
-                    if (v.HasTotp) { Add("Type one-time code", () => TypeCode(v)); Add("Copy one-time code\tAlt+Enter", () => CopyCode(v)); }
-                    Add("Fill username & password\tCtrl+Enter", () => Fill(v));
+                    Add("Copy password", () => VaultPrimary(v), "Enter");
+                    Add("Copy username", () => { Hide(); _s.Paste.WriteText(v.Username); Toast.Show("Username copied", Ui.G.User); }, "Shift+Enter");
+                    if (v.HasTotp) { Add("Type one-time code", () => TypeCode(v)); Add("Copy one-time code", () => CopyCode(v), "Alt+Enter"); }
+                    Add("Fill username & password", () => Fill(v), "Ctrl+Enter");
                     if (v.Urls.Count > 0) Add("Open website", () => { Hide(); AppServices.OpenUrl(v.Urls[0]); });
                 }
-                else if (v.HasTotp) { Add("Type code into app\tEnter", () => TypeCode(v)); Add("Copy code", () => CopyCode(v)); }
+                else if (v.HasTotp) { Add("Type code into app", () => TypeCode(v), "Enter"); Add("Copy code", () => CopyCode(v)); }
                 else if (v.Kind == VaultItemKind.Card)
                 {
-                    Add("Copy card number\tEnter", () => VaultPrimary(v));
+                    Add("Copy card number", () => VaultPrimary(v), "Enter");
                     Add("Copy security code", () => { Hide(); _s.CopySecret(v.CardCvv, "Security code"); });
-                    Add("Copy expiry", () => { Hide(); _s.Paste.WriteText(v.CardExpiry); });
+                    Add("Copy expiry", () => { Hide(); _s.Paste.WriteText(v.CardExpiry); Toast.Show("Expiry copied"); });
                 }
-                else Add("Copy note\tEnter", () => VaultPrimary(v));
-                Add("Open in Copia…\tCtrl+O", () => { Hide(); OpenSelectedInMain(); });
+                else Add("Copy note", () => VaultPrimary(v), "Enter");
+                Add("Open in Copia…", () => { Hide(); OpenSelectedInMain(); }, "Ctrl+O");
                 break;
         }
-        menu.IsOpen = true;
+        return list;
     }
 }
 
-/// One list row's data (item + position + panel mode).
-public sealed record RowData(object Item, int Index, PanelMode Mode);
+/// One list row's data (item + position + panel mode + what is being searched for).
+public sealed record RowData(object Item, int Index, PanelMode Mode, string Query);
 
 /// Builds the visuals for a quick-panel row; re-renders when its ListBoxItem is (de)selected.
 public sealed class PanelRow : ContentControl
@@ -577,25 +705,16 @@ public sealed class PanelRow : ContentControl
         _ticker?.Stop();
         FrameworkElement inner = r.Item switch
         {
-            ClipItem c => Rows.Clip(c, r.Index),
-            Snippet s => Rows.Snippet(s),
-            VaultItem v when r.Mode == PanelMode.Codes => CodeRow(v, r.Index),
-            VaultItem v => Rows.Vault(v),
+            ClipItem c => Rows.Clip(c, r.Index, r.Query),
+            Snippet s => Rows.Snippet(s, r.Query),
+            VaultItem v when r.Mode == PanelMode.Codes => CodeRow(v, r.Index, r.Query),
+            VaultItem v => Rows.Vault(v, r.Query),
             _ => new Border()
         };
-        var chrome = Ui.RowChrome(inner, selected);
-        if (selected && ThemeManager.Current.BlinkingCursor)
-        {
-            var grid = new Grid();
-            var cur = Ui.Mono("▍", 13, null, "Accent"); cur.HorizontalAlignment = HorizontalAlignment.Right; cur.VerticalAlignment = VerticalAlignment.Center;
-            cur.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(550)) { AutoReverse = true, RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
-            grid.Children.Add(chrome); grid.Children.Add(cur);
-            Content = grid;
-        }
-        else Content = chrome;
+        Content = Ui.RowChrome(inner, selected);
     }
 
-    private FrameworkElement CodeRow(VaultItem v, int index)
+    private FrameworkElement CodeRow(VaultItem v, int index, string query)
     {
         var codeText = Ui.Mono("", 19, FontWeights.SemiBold);
         var secs = Ui.Text("", 9.5, FontWeights.Bold, "TextSecondary");
@@ -613,7 +732,7 @@ public sealed class PanelRow : ContentControl
         _ticker.Tick += (_, _) => tick();
         _ticker.Start();
         var info = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
-        info.Children.Add(Ui.Text(v.Title, 12, FontWeights.Medium, "TextSecondary"));
+        info.Children.Add(Ui.Marked(v.Title, query, 12, FontWeights.Medium, "TextSecondary"));
         info.Children.Add(codeText);
         var dock = new DockPanel();
         var right = Ui.Row(secs);
@@ -630,122 +749,95 @@ public sealed class PanelRow : ContentControl
 /// Row bodies shared by the quick panel and the main window lists.
 public static class Rows
 {
-    public static FrameworkElement Clip(ClipItem c, int index, bool showShortcut = true)
+    public static FrameworkElement Clip(ClipItem c, int index, string query = "", bool showShortcut = true)
     {
-        var t = ThemeManager.Current;
         var dock = new DockPanel();
-        FrameworkElement lead;
-        if (t.DropCapPinned && c.IsPinned && c.Kind is ClipKind.Text or ClipKind.Link)
-        {
-            lead = Ui.Text(c.DisplayTitle.Length > 0 ? c.DisplayTitle[..1] : "•", 26, FontWeights.Bold, "Accent", "FontDisplay");
-            lead.Width = 30;
-        }
-        else lead = Thumb(c, 30);
+        var lead = Thumb(c, 30);
         lead.Margin = new Thickness(0, 0, 10, 0);
         lead.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(lead, Dock.Left);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (c.IsSensitive) { var g = Ui.Glyph(Ui.G.EyeOff, 10, "Warning"); g.ToolTip = "Sensitive — deletes automatically"; g.Margin = new Thickness(4, 0, 0, 0); right.Children.Add(g); }
-        if (c.IsPinned) { var g = Ui.Glyph(Ui.G.Pin, 10, "Accent"); g.Margin = new Thickness(4, 0, 0, 0); right.Children.Add(g); }
+        if (c.IsPinned) { var g = Ui.Glyph(Ui.G.Pin, 10, "Treasure"); g.Margin = new Thickness(4, 0, 0, 0); right.Children.Add(g); }
         if (showShortcut && index < 9) { var h = Ui.Text($"Ctrl+{index + 1}", 10, null, "TextTertiary"); h.Margin = new Thickness(8, 0, 0, 0); right.Children.Add(h); }
         DockPanel.SetDock(right, Dock.Right);
 
-        var text = new StackPanel();
-        var title = Ui.Text(c.DisplayTitle, 12.5, FontWeights.Medium);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var title = c.LooksLikeCode && string.IsNullOrEmpty(c.Title)
+            ? Ui.Marked(c.LabelFor(query), query, 12, font: "FontMono")
+            : Ui.Marked(c.LabelFor(query), query, 12.5, FontWeights.Medium);
         if (c.Kind == ClipKind.Text) { title.TextWrapping = TextWrapping.Wrap; title.MaxHeight = 36; }
         text.Children.Add(title);
         var meta = new List<string>();
         if (c.SourceAppName != null) meta.Add(c.SourceAppName);
         meta.Add(Ui.Relative(c.CopiedAt));
         if (c.Tags.Count > 0) meta.Add(string.Join(" ", c.Tags.Select(x => "#" + x)));
-        text.Children.Add(Ui.Text(string.Join(" · ", meta), 10.5, null, "TextTertiary"));
+        text.Children.Add(Ui.Marked(string.Join(" · ", meta), query, 10.5, null, "TextTertiary"));
 
         dock.Children.Add(lead); dock.Children.Add(right); dock.Children.Add(text);
         return dock;
     }
 
-    public static FrameworkElement Thumb(ClipItem c, double size)
+    public static Color? ParseColor(string? text)
     {
-        var t = ThemeManager.Current;
-        if (c.Kind == ClipKind.Image && c.ImageFile != null && ImageStore.Load(c.ImageFile, thumbnail: true) is { } img)
-        {
-            var b = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(Math.Min(t.RowRadius + 2, 7)), Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill } };
-            if (t.Id == "riso") { b.SetResourceReference(Border.BorderBrushProperty, "Border"); b.BorderThickness = new Thickness(2); }
-            return b;
-        }
-        if (c.Kind == ClipKind.Color && c.Text != null)
-        {
-            try
-            {
-                var col = (Color)ColorConverter.ConvertFromString(c.Text.Trim());
-                return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(col), BorderBrush = new SolidColorBrush(Color.FromArgb(40, 0, 0, 0)), BorderThickness = new Thickness(1) };
-            }
-            catch { }
-        }
-        var glyph = c.Kind switch { ClipKind.Link => Ui.G.Link, ClipKind.Image => Ui.G.Picture, ClipKind.File => Ui.G.Folder, ClipKind.Color => Ui.G.Palette, _ => Ui.G.Text };
-        return Ui.IconTile(glyph, size, "Accent", t.KindTags ? ThemeManager.KindColor(c.Kind) : null);
+        try { return text == null ? null : (Color)ColorConverter.ConvertFromString(text.Trim()); } catch { return null; }
     }
 
-    public static FrameworkElement Snippet(Snippet s)
+    public static FrameworkElement Thumb(ClipItem c, double size)
+    {
+        var radius = new CornerRadius(size * 0.28);
+        if (c.Kind == ClipKind.Image && c.ImageFile != null && ImageStore.Load(c.ImageFile, thumbnail: true) is { } img)
+            return new Border { Width = size, Height = size, CornerRadius = radius, Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill } };
+        if (c.Kind == ClipKind.Color && ParseColor(c.Text) is { } color)
+        {
+            var b = new Border { Width = size, Height = size, CornerRadius = radius, Background = new SolidColorBrush(color), BorderThickness = new Thickness(1) };
+            b.SetResourceReference(Border.BorderBrushProperty, "Border");
+            return b;
+        }
+        var glyph = c.Kind switch { ClipKind.Link => Ui.G.Link, ClipKind.Image => Ui.G.Picture, ClipKind.File => Ui.G.Folder, ClipKind.Color => Ui.G.Palette, _ => Ui.G.Text };
+        return Ui.IconTile(glyph, size, ThemeManager.KindKey(c.Kind));
+    }
+
+    public static FrameworkElement Snippet(Snippet s, string query = "")
     {
         var dock = new DockPanel();
-        var badge = new Border { Child = Ui.Mono(s.Keyword.Length > 0 ? s.Keyword : "—", 11, FontWeights.SemiBold, "Accent"), Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-        badge.SetResourceReference(Border.BackgroundProperty, "AccentSoft");
-        badge.CornerRadius = new CornerRadius(Math.Min(ThemeManager.Current.PillRadius, 6));
-        if (ThemeManager.Current.Id == "riso") { badge.SetResourceReference(Border.BorderBrushProperty, "Border"); badge.BorderThickness = new Thickness(1.5); }
-        DockPanel.SetDock(badge, Dock.Left);
-        dock.Children.Add(badge);
-        if (s.VaultLink != null) { var g = Ui.Glyph(Ui.G.Link, 10, "Accent"); DockPanel.SetDock(g, Dock.Right); dock.Children.Add(g); }
-        else if (s.IsProtected) { var g = Ui.Glyph(Ui.G.Lock, 10, "Warning"); DockPanel.SetDock(g, Dock.Right); dock.Children.Add(g); }
+        // On the right, so titles line up whatever the keyword's length.
+        if (s.Keyword.Length > 0) { var chip = Ui.KeywordChip(s.Keyword); chip.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(chip, Dock.Right); dock.Children.Add(chip); }
+        if (s.NeedsVault) { var g = s.VaultLink != null ? Ui.Glyph(Ui.G.Link, 10, "Accent") : Ui.Glyph(Ui.G.Lock, 10, "Warning"); g.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(g, Dock.Right); dock.Children.Add(g); }
         var col = new StackPanel();
-        col.Children.Add(Ui.Text(s.DisplayTitle, 12.5, FontWeights.Medium));
-        col.Children.Add(Ui.Text(s.Preview, 11, null, "TextTertiary"));
+        col.Children.Add(Ui.Marked(s.DisplayTitle, query, 12.5, FontWeights.Medium));
+        col.Children.Add(Ui.Marked(s.Preview, query, 11, null, "TextTertiary"));
         dock.Children.Add(col);
         return dock;
     }
 
-    private static readonly uint[] Palette = { 0x6C5CE7, 0x0984E3, 0x00B894, 0xE17055, 0xD63031, 0xE84393, 0x00CEC9, 0xFDCB6E };
+    /// White lettering is readable on every one of these.
+    private static readonly uint[] Palette = { 0x0D6E80, 0x2A62B8, 0x6450BE, 0x1F7A5A, 0xA84A28, 0x9E3A6C, 0x7D5C0E, 0x4A6272 };
 
     public static FrameworkElement Avatar(VaultItem v, double size)
     {
-        var t = ThemeManager.Current;
         var key = v.Urls.FirstOrDefault() ?? v.Title;
         var hex = Palette[Math.Abs(key.Sum(ch => (int)ch)) % Palette.Length];
-        var color = Color.FromRgb((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
-        FrameworkElement content = v.Kind == VaultItemKind.Login || v.Kind == VaultItemKind.Otp
+        var content = v.Kind is VaultItemKind.Login or VaultItemKind.Otp
             ? Ui.Text(v.Title.Length > 0 ? v.Title[..1].ToUpperInvariant() : "?", size * 0.45, FontWeights.Bold, "Text", "FontDisplay")
             : Ui.Glyph(v.Kind == VaultItemKind.Card ? Ui.G.Card : Ui.G.Note, size * 0.42);
+        content.Foreground = Brushes.White;
         content.HorizontalAlignment = HorizontalAlignment.Center; content.VerticalAlignment = VerticalAlignment.Center;
-        var b = new Border { Width = size, Height = size, Child = content };
-        switch (t.Id)
-        {
-            case "phosphor": b.SetResourceReference(Border.BorderBrushProperty, "Accent"); b.BorderThickness = new Thickness(1); b.CornerRadius = new CornerRadius(2); SetFg(content, "Accent"); break;
-            case "folio": b.SetResourceReference(Border.BackgroundProperty, "AccentSoft"); b.CornerRadius = new CornerRadius(4); SetFg(content, "Accent"); break;
-            case "riso": b.Background = new SolidColorBrush(color); b.SetResourceReference(Border.BorderBrushProperty, "Border"); b.BorderThickness = new Thickness(2); SetFg(content, null); break;
-            default:
-                b.Background = new LinearGradientBrush(color, Color.FromArgb(255, (byte)Math.Max(0, color.R - 40), (byte)Math.Max(0, color.G - 40), (byte)Math.Max(0, color.B - 40)), 45);
-                b.CornerRadius = new CornerRadius(t.IconsInCircle ? size / 2 : 8); SetFg(content, null); break;
-        }
-        return b;
+        return new Border { Width = size, Height = size, Child = content, CornerRadius = new CornerRadius(size * 0.28), Background = new SolidColorBrush(Color.FromRgb((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex)) };
     }
 
-    private static void SetFg(FrameworkElement el, string? key)
-    {
-        if (el is TextBlock tb) { if (key != null) tb.SetResourceReference(TextBlock.ForegroundProperty, key); else tb.Foreground = Brushes.White; }
-    }
-
-    public static FrameworkElement Vault(VaultItem v)
+    public static FrameworkElement Vault(VaultItem v, string query = "")
     {
         var dock = new DockPanel();
         var av = Avatar(v, 30); av.Margin = new Thickness(0, 0, 10, 0); DockPanel.SetDock(av, Dock.Left); dock.Children.Add(av);
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (v.HasTotp) right.Children.Add(Ui.Glyph(Ui.G.Clock, 10, "TextTertiary"));
-        if (v.Favorite) { var s = Ui.Glyph(Ui.G.StarFill, 10, "Warning"); s.Margin = new Thickness(5, 0, 0, 0); right.Children.Add(s); }
+        if (v.Favorite) { var s = Ui.Glyph(Ui.G.StarFill, 10, "Treasure"); s.Margin = new Thickness(5, 0, 0, 0); right.Children.Add(s); }
         DockPanel.SetDock(right, Dock.Right); dock.Children.Add(right);
         var col = new StackPanel();
-        col.Children.Add(Ui.Text(v.Title, 12.5, FontWeights.Medium));
-        col.Children.Add(Ui.Text(v.Subtitle, 11, null, "TextTertiary"));
+        col.Children.Add(Ui.Marked(v.Title, query, 12.5, FontWeights.Medium));
+        col.Children.Add(Ui.Marked(v.Subtitle, query, 11, null, "TextTertiary"));
         dock.Children.Add(col);
         return dock;
     }

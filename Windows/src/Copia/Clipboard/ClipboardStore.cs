@@ -18,6 +18,8 @@ public sealed class ClipboardStore
 
     /// Raised after every mutation.
     public event Action? Changed;
+    /// Something new was copied.
+    public event Action? Caught;
     public int Revision { get; private set; }
 
     public ClipboardStore()
@@ -78,6 +80,7 @@ public sealed class ClipboardStore
         }
         Trim();
         OnChanged();
+        Caught?.Invoke();
     }
 
     public void MarkUsed(Guid id)
@@ -116,6 +119,69 @@ public sealed class ClipboardStore
         foreach (var i in _items.Where(i => set.Contains(i.Id) && i.ImageFile != null)) ImageStore.Delete(i.ImageFile!);
         _items.RemoveAll(i => set.Contains(i.Id));
         OnChanged();
+    }
+
+    // ── Delete with undo ──
+    private List<ClipItem> _deleted = new();
+    private readonly Dictionary<Guid, Guid?> _deletedBefore = new();
+    private System.Windows.Threading.DispatcherTimer? _undoTimer;
+    public bool CanUndoDelete => _deleted.Count > 0;
+
+    /// Deletes items but keeps them (and their image files) for a minute, for UndoDelete().
+    public void DeleteWithUndo(IEnumerable<Guid> ids)
+    {
+        var set = ids.ToHashSet();
+        var gone = _items.Where(i => set.Contains(i.Id)).ToList();
+        if (gone.Count == 0) return;
+        ForgetDeleted();
+        _deleted = gone;
+        Guid? next = null;
+        for (var i = _items.Count - 1; i >= 0; i--)
+        {
+            if (set.Contains(_items[i].Id)) _deletedBefore[_items[i].Id] = next; else next = _items[i].Id;
+        }
+        _items.RemoveAll(i => set.Contains(i.Id));
+        _undoTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        _undoTimer.Tick += (_, _) => { ForgetDeleted(); Changed?.Invoke(); };
+        _undoTimer.Start();
+        OnChanged();
+    }
+
+    /// Puts the last deleted items back where they were. Returns the first one.
+    public Guid? UndoDelete()
+    {
+        if (_deleted.Count == 0) return null;
+        _undoTimer?.Stop();
+        var known = _items.Select(i => i.Hash).ToHashSet();
+        Guid? first = null;
+        foreach (var item in _deleted)
+        {
+            if (known.Contains(item.Hash)) { if (item.ImageFile != null) ImageStore.Delete(item.ImageFile); continue; }   // copied again meanwhile
+            var at = _deletedBefore.GetValueOrDefault(item.Id) is Guid id ? _items.FindIndex(i => i.Id == id) : -1;
+            _items.Insert(at < 0 ? _items.Count : at, item);
+            first ??= item.Id;
+        }
+        _deleted = new(); _deletedBefore.Clear();
+        OnChanged();
+        return first;
+    }
+
+    private void ForgetDeleted()
+    {
+        _undoTimer?.Stop();
+        foreach (var i in _deleted.Where(i => i.ImageFile != null)) ImageStore.Delete(i.ImageFile!);
+        _deleted = new(); _deletedBefore.Clear();
+    }
+
+    /// Only the filters that would show something.
+    public List<ClipFilter> UsedFilters(int maxTags = int.MaxValue)
+    {
+        var kinds = _items.Select(i => i.Kind).ToHashSet();
+        var f = new List<ClipFilter> { new ClipFilter.All() };
+        if (_items.Any(i => i.IsPinned)) f.Add(new ClipFilter.Pinned());
+        if (kinds.Count > 1) f.AddRange(new[] { ClipKind.Text, ClipKind.Link, ClipKind.Image, ClipKind.File, ClipKind.Color }.Where(kinds.Contains).Select(k => new ClipFilter.OfKind(k)));
+        f.AddRange(AllTags.Take(maxTags).Select(t => new ClipFilter.Tag(t)));
+        return f;
     }
 
     public void Clear(bool keepPinned = true) => Delete(_items.Where(i => !keepPinned || !i.IsPinned).Select(i => i.Id).ToList());

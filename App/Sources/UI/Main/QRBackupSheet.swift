@@ -19,12 +19,11 @@ struct QRBackupSheet: View {
         VStack(spacing: 16) {
             HStack {
                 Text("2FA backup as QR").font(theme.display(20)).foregroundStyle(theme.text)
-                    .textCase(theme.displayUppercase ? .uppercase : nil)
                 Spacer()
                 Button("Close") { dismiss() }.buttonStyle(SecondaryButtonStyle())
             }
             if !env.vault.isUnlocked {
-                EmptyState(symbol: "lock.fill", title: "Unlock your vault first")
+                EmptyState(pose: .sleep, title: "Unlock your vault first")
             } else if !verified {
                 Spacer()
                 Image(systemName: "qrcode").font(theme.font(size: 40)).foregroundStyle(theme.accent)
@@ -37,7 +36,7 @@ struct QRBackupSheet: View {
                 if let error { Text(error).font(theme.font(size: 12)).foregroundStyle(theme.danger) }
                 Spacer()
             } else if payloads.isEmpty {
-                EmptyState(symbol: "clock.badge.checkmark", title: "No 2FA codes to back up")
+                EmptyState(pose: .sleep, title: "No 2FA codes to back up")
             } else {
                 Text("\(count) accounts · QR \(page + 1) of \(payloads.count)")
                     .font(theme.font(size: 12.5, weight: .semibold)).foregroundStyle(theme.textSecondary)
@@ -59,7 +58,7 @@ struct QRBackupSheet: View {
         }
         .padding(22)
         .frame(width: 520, height: 600)
-        .background(ThemedBackdrop())
+        .background(theme.background)
     }
 
     private var accounts: [OTPAccount] {

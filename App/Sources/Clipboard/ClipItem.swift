@@ -104,12 +104,40 @@ struct ClipItem: Codable, Identifiable, Hashable {
     var characterCount: Int { text?.count ?? 0 }
 
     func matches(_ query: String) -> Bool {
-        guard !query.isEmpty else { return true }
-        if let title, title.localizedCaseInsensitiveContains(query) { return true }
-        if let text, text.localizedCaseInsensitiveContains(query) { return true }
-        if tags.contains(where: { $0.localizedCaseInsensitiveContains(query) }) { return true }
-        if let app = sourceAppName, app.localizedCaseInsensitiveContains(query) { return true }
-        return false
+        SearchQuery.matches(query, tags: tags, fields: [title, text, sourceAppName])
+    }
+
+    /// The row label while searching: shows the matching part of a long text.
+    func label(matching query: String) -> String {
+        guard !query.isEmpty, kind == .text || kind == .link, title?.isEmpty ?? true, let text else { return displayTitle }
+        let flat = String(text.prefix(20_000)).trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        return flat.isEmpty ? displayTitle : String(SearchQuery.excerpt(flat, query: query).prefix(300))
+    }
+
+    /// Drawn in the mono font when the text reads like code.
+    var looksLikeCode: Bool {
+        guard kind == .text, let t = text?.prefix(4000) else { return false }
+        let markers = ["{", "}", ";", "=>", "func ", "def ", "const ", "</", "SELECT ", " --", "$("]
+        return markers.lazy.filter { t.contains($0) }.prefix(2).count >= 2
+    }
+
+    var linkURL: URL? {
+        guard kind == .link, let t = text else { return nil }
+        return URL(string: t.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// "62 characters · 3 lines", "1200×800 · 240 KB", "2 files"
+    var stats: String {
+        switch kind {
+        case .image: return "\(imageWidth ?? 0)×\(imageHeight ?? 0) · \(Int64(imageBytes ?? 0).byteString)"
+        case .file: return counted(fileURLs.count, "file")
+        case .color, .link: return ""
+        case .text:
+            let t = text ?? ""
+            let lines = t.split(separator: "\n", omittingEmptySubsequences: false).count
+            return counted(t.count, "character") + (lines > 1 ? " · " + counted(lines, "line") : "")
+        }
     }
 
     static func hash(of data: Data) -> String {

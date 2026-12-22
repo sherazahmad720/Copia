@@ -9,19 +9,13 @@ struct PrimaryButtonStyle: ButtonStyle {
     var destructive = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let base = destructive ? theme.danger : theme.accent
+        let shape = RoundedRectangle(cornerRadius: theme.buttonRadius, style: .continuous)
         configuration.label
             .font(theme.font(size: 12.5, weight: .semibold))
-            .foregroundStyle(destructive ? Color.white : theme.accentText)
+            .foregroundStyle(destructive ? (theme.isDark ? Color(hex: 0x2A0808) : .white) : theme.accentText)
             .padding(.horizontal, 14).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: theme.buttonRadius, style: .continuous)
-                .fill(base.opacity(configuration.isPressed ? 0.8 : 1)))
-            .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius, style: .continuous)
-                .stroke(theme.id == .riso ? theme.border : .clear, lineWidth: 2))
-            .background(theme.shadow == .hard && !configuration.isPressed
-                        ? Rectangle().fill(theme.border).offset(x: 3, y: 3) : nil)
-            .offset(x: theme.shadow == .hard && configuration.isPressed ? 3 : 0, y: theme.shadow == .hard && configuration.isPressed ? 3 : 0)
-            .shadow(color: theme.selectionGlow ? base.opacity(0.45) : .clear, radius: 8)
+            .background(shape.fill(destructive ? AnyShapeStyle(theme.danger) : AnyShapeStyle(theme.sheen)))
+            .brightness(configuration.isPressed ? -0.07 : 0)
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Rectangle())
     }
@@ -33,16 +27,13 @@ struct SecondaryButtonStyle: ButtonStyle {
     @State private var hover = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: theme.buttonRadius, style: .continuous)
         configuration.label
             .font(theme.font(size: 12.5, weight: .medium))
             .foregroundStyle(theme.text)
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: theme.buttonRadius, style: .continuous)
-                .fill(configuration.isPressed ? theme.surfaceHover : (hover ? theme.surfaceHover : theme.surface)))
-            .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius, style: .continuous).stroke(theme.border, lineWidth: theme.borderWidth))
-            .background(theme.shadow == .hard && !configuration.isPressed
-                        ? Rectangle().fill(theme.border).offset(x: 3, y: 3) : nil)
-            .offset(x: theme.shadow == .hard && configuration.isPressed ? 3 : 0, y: theme.shadow == .hard && configuration.isPressed ? 3 : 0)
+            .background(shape.fill(configuration.isPressed || hover ? theme.surfaceHover : theme.surface))
+            .overlay(shape.stroke(theme.border, lineWidth: 1))
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Rectangle())
             .onHover { hover = $0 }
@@ -69,6 +60,7 @@ struct IconButton: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
         .onHover { hover = $0 }
     }
 }
@@ -89,10 +81,8 @@ struct Pill: View {
             }
             .foregroundStyle(selected ? theme.accentText : theme.textSecondary)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: theme.pillRadius, style: .continuous)
-                .fill(selected ? theme.accent : (hover ? theme.surfaceHover : theme.surface)))
-            .overlay(RoundedRectangle(cornerRadius: theme.pillRadius, style: .continuous)
-                .stroke(selected && theme.id != .riso ? Color.clear : theme.border, lineWidth: theme.id == .riso ? 2 : 1))
+            .background(Capsule().fill(selected ? theme.accent : (hover ? theme.surfaceHover : theme.surface)))
+            .overlay(Capsule().stroke(selected ? .clear : theme.border, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -105,15 +95,12 @@ struct Pill: View {
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
     @ViewBuilder let content: Content
-    @Environment(\.theme) private var theme
 
     var body: some View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .themedSurface()
-            .padding(.trailing, theme.shadow == .hard ? 4 : 0)
-            .padding(.bottom, theme.shadow == .hard ? 4 : 0)
     }
 }
 
@@ -145,34 +132,46 @@ struct SectionTitle: View {
     @Environment(\.theme) private var theme
     var body: some View {
         HStack(spacing: 6) {
-            if let symbol, !theme.labelTag { Image(systemName: symbol).foregroundStyle(theme.accent) }
-            Text(theme.labelPrefix + title.uppercased())
-                .font(theme.id == .folio ? theme.display(11, .semibold) : theme.font(size: 10.5, weight: .bold))
-                .tracking(theme.labelTracking)
-                .foregroundStyle(theme.labelTag ? theme.text : (theme.labelAccent ? theme.accent : theme.textTertiary))
-                .padding(.horizontal, theme.labelTag ? 6 : 0).padding(.vertical, theme.labelTag ? 2 : 0)
-                .background(theme.labelTag ? Color(hex: 0xFFE14D) : .clear)
-                .overlay(theme.labelTag ? Rectangle().stroke(theme.border, lineWidth: 1.5) : nil)
+            if let symbol { Image(systemName: symbol).font(theme.font(size: 12, weight: .semibold)).foregroundStyle(theme.accent) }
+            Text(title).font(theme.display(symbol == nil ? 12 : 14, .semibold))
+                .foregroundStyle(symbol == nil ? theme.textSecondary : theme.text)
         }
+        .padding(.top, symbol == nil ? 0 : 10)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
+/// Nothing to show, so the magpie shows up instead.
 struct EmptyState: View {
-    let symbol: String
+    var pose: Magpie.Pose = .alert
     let title: String
     var message: String = ""
     @Environment(\.theme) private var theme
     var body: some View {
-        VStack(spacing: 10) {
-            IconTile(symbol: symbol, size: 52, tint: theme.iconContainer == .none ? theme.textTertiary : nil)
-            Text(title).font(theme.font(size: 14, weight: .semibold)).foregroundStyle(theme.text)
+        VStack(spacing: 8) {
+            Magpie(pose: pose, height: 92).padding(.bottom, 6)
+            Text(title).font(theme.display(15, .semibold)).foregroundStyle(theme.text)
             if !message.isEmpty {
                 Text(message).font(theme.font(size: 12)).foregroundStyle(theme.textSecondary)
-                    .multilineTextAlignment(.center).frame(maxWidth: 280)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 280)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
+    }
+}
+
+/// A keyboard key, drawn the same way everywhere.
+struct KeyCap: View {
+    let key: String
+    @Environment(\.theme) private var theme
+    init(_ key: String) { self.key = key }
+    var body: some View {
+        Text(key).font(theme.keyFont(10.5)).foregroundStyle(theme.textSecondary)
+            .padding(.horizontal, 5).padding(.vertical, 1.5)
+            .background(RoundedRectangle(cornerRadius: min(theme.chipRadius, 4)).fill(theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: min(theme.chipRadius, 4)).stroke(theme.border, lineWidth: 1))
+            .fixedSize()
     }
 }
 
@@ -182,11 +181,43 @@ struct KeyHint: View {
     @Environment(\.theme) private var theme
     var body: some View {
         HStack(spacing: 4) {
-            Text(key).font(theme.font(size: 10.5, weight: .semibold, design: .rounded)).foregroundStyle(theme.textSecondary)
-                .padding(.horizontal, 5).padding(.vertical, 1.5)
-                .background(RoundedRectangle(cornerRadius: min(theme.buttonRadius, 4)).fill(theme.surface))
-                .overlay(RoundedRectangle(cornerRadius: min(theme.buttonRadius, 4)).stroke(theme.border, lineWidth: theme.id == .riso ? 1.5 : 1))
+            KeyCap(key)
             Text(label).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary)
+        }
+    }
+}
+
+// MARK: - Keyboard lists
+
+enum KeyboardStep {
+    /// The id `delta` rows away from the current one, or the first row when nothing visible is selected.
+    static func next<ID: Equatable>(from current: ID?, by delta: Int, in ids: [ID]) -> ID? {
+        guard !ids.isEmpty else { return nil }
+        guard let current, let i = ids.firstIndex(of: current) else { return ids.first }
+        return ids[min(max(0, i + delta), ids.count - 1)]
+    }
+}
+
+/// A scrolling list you can walk with ↑ ↓ (and Page Up/Down). Keeps the selected row in view.
+struct KeyboardList<ID: Hashable, Content: View>: View {
+    let selection: ID?
+    let focus: FocusState<Bool>.Binding
+    let move: (Int) -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView { content }
+                .focusable()
+                .focusEffectDisabled()
+                .focused(focus)
+                .onKeyPress(.upArrow) { move(-1); return .handled }
+                .onKeyPress(.downArrow) { move(1); return .handled }
+                .onKeyPress(.pageUp) { move(-8); return .handled }
+                .onKeyPress(.pageDown) { move(8); return .handled }
+                .onChange(of: selection) { _, id in
+                    if focus.wrappedValue, let id { proxy.scrollTo(id) }
+                }
         }
     }
 }
@@ -198,16 +229,17 @@ struct SearchField: View {
     var placeholder = "Search"
     var focus: FocusState<Bool>.Binding? = nil
     var large = false
+    /// ↓ pressed while typing: move on to the results.
+    var onDown: (() -> Void)? = nil
     @Environment(\.theme) private var theme
+    @FocusState private var ownFocus: Bool
+
+    private var focused: Bool { focus?.wrappedValue ?? ownFocus }
 
     var body: some View {
         HStack(spacing: 8) {
-            if theme.id == .phosphor {
-                Text(">").font(theme.font(size: large ? 16 : 13, weight: .bold, design: .monospaced)).foregroundStyle(theme.accent)
-            } else {
-                Image(systemName: "magnifyingglass").font(theme.font(size: large ? 15 : 12, weight: .medium))
-                    .foregroundStyle(theme.textTertiary)
-            }
+            Image(systemName: "magnifyingglass").font(theme.font(size: large ? 15 : 12, weight: .medium))
+                .foregroundStyle(theme.textTertiary)
             field
                 .textFieldStyle(.plain)
                 .font(theme.font(size: large ? 16 : 13))
@@ -215,24 +247,50 @@ struct SearchField: View {
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(theme.textTertiary)
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).help("Clear search").accessibilityLabel("Clear search")
             }
-        }
-        .overlay(alignment: .trailing) {
-            if theme.blinkingCursor && text.isEmpty { BlinkingCursor().padding(.trailing, 10) }
         }
         .padding(.horizontal, 10).padding(.vertical, large ? 9 : 6)
         .background(RoundedRectangle(cornerRadius: theme.buttonRadius + 1, style: .continuous)
-            .fill(theme.glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(theme.elevated)))
-        .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius + 1, style: .continuous).stroke(theme.border, lineWidth: theme.borderWidth))
+            .fill(theme.elevated))
+        .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius + 1, style: .continuous).stroke(theme.border, lineWidth: 1))
+        // The panel's search field always has focus, so a ring there would only be noise.
+        .focusRing(focused && !large, radius: theme.buttonRadius + 1)
     }
 
     @ViewBuilder private var field: some View {
+        // The placeholder is drawn here because the system's own grey is too faint on some themes.
+        let prompt = Text(placeholder).foregroundStyle(theme.textTertiary)
         if let focus {
-            TextField(placeholder, text: $text).focused(focus)
+            TextField("", text: $text, prompt: prompt).focused(focus).onKeyPress(.downArrow) { down() }
         } else {
-            TextField(placeholder, text: $text)
+            TextField("", text: $text, prompt: prompt).focused($ownFocus).onKeyPress(.downArrow) { down() }
         }
+    }
+
+    private func down() -> KeyPress.Result {
+        guard let onDown else { return .ignored }
+        onDown()
+        return .handled
+    }
+}
+
+extension View {
+    /// The theme's keyboard-focus outline.
+    func focusRing(_ on: Bool, radius: CGFloat) -> some View { modifier(FocusRing(on: on, radius: radius)) }
+}
+
+private struct FocusRing: ViewModifier {
+    let on: Bool
+    let radius: CGFloat
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        content.overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(theme.accent, lineWidth: 2).opacity(on ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .animation(.easeOut(duration: 0.12), value: on)
     }
 }
 
@@ -244,6 +302,7 @@ struct ThemedField: View {
     var secure = false
     @Environment(\.theme) private var theme
     @State private var reveal = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -257,6 +316,7 @@ struct ThemedField: View {
                     }
                 }
                 .textFieldStyle(.plain)
+                .focused($focused)
                 .font(theme.font(size: 13, design: monospaced ? .monospaced : .default))
                 .foregroundStyle(theme.text)
                 if secure {
@@ -267,7 +327,8 @@ struct ThemedField: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: theme.buttonRadius).fill(theme.elevated))
-            .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius).stroke(theme.border, lineWidth: theme.borderWidth))
+            .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius).stroke(theme.border, lineWidth: 1))
+            .focusRing(focused, radius: theme.buttonRadius)
         }
     }
 }
@@ -278,18 +339,21 @@ struct ThemedTextEditor: View {
     var minHeight: CGFloat = 120
     var monospaced = false
     @Environment(\.theme) private var theme
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label).font(theme.font(size: 11, weight: .semibold)).foregroundStyle(theme.textSecondary)
             TextEditor(text: $text)
+                .focused($focused)
                 .font(theme.font(size: 13, design: monospaced ? .monospaced : .default))
                 .foregroundStyle(theme.text)
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .frame(minHeight: minHeight)
                 .background(RoundedRectangle(cornerRadius: theme.buttonRadius).fill(theme.elevated))
-                .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius).stroke(theme.border, lineWidth: theme.borderWidth))
+                .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius).stroke(theme.border, lineWidth: 1))
+                .focusRing(focused, radius: theme.buttonRadius)
         }
     }
 }
@@ -338,8 +402,7 @@ struct TagChip: View {
         }
         .foregroundStyle(theme.accent)
         .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: theme.pillRadius).fill(theme.accentSoft))
-        .overlay(theme.id == .riso ? RoundedRectangle(cornerRadius: 0).stroke(theme.border, lineWidth: 1.5) : nil)
+        .background(Capsule().fill(theme.accentSoft))
     }
 }
 
@@ -385,6 +448,21 @@ struct TagEditor: View {
     }
 }
 
+/// A snippet's keyword.
+struct KeywordChip: View {
+    let keyword: String
+    var strong = false
+    @Environment(\.theme) private var theme
+    var body: some View {
+        MatchText(keyword)
+            .font(theme.font(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(strong ? theme.accentText : theme.accent)
+            .lineLimit(1)
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: theme.chipRadius).fill(strong ? theme.accent : theme.accentSoft))
+    }
+}
+
 // MARK: - Misc
 
 struct StrengthMeter: View {
@@ -400,7 +478,7 @@ struct StrengthMeter: View {
                     .frame(height: 4)
             }
         }
-        .frame(width: 120)
+        .frame(minWidth: 48, idealWidth: 120, maxWidth: 120)
         let label = Text(password.isEmpty ? "" : "\(s.label) · \(Int(s.entropyBits)) bits")
             .font(theme.font(size: 11)).foregroundStyle(theme.textSecondary).lineLimit(1).fixedSize()
         // Narrow columns stack the label under the bars instead of wrapping it one letter per line.

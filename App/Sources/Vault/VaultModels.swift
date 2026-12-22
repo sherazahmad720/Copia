@@ -22,7 +22,7 @@ enum VaultItemKind: String, Codable, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .login: return "key.fill"
-        case .otp: return "clock.badge.checkmark"
+        case .otp: return "ellipsis.rectangle"
         case .note: return "note.text"
         case .card: return "creditcard.fill"
         }
@@ -109,19 +109,12 @@ struct VaultItem: Codable, Identifiable, Hashable {
     var primaryHost: String? { urls.first.flatMap { DomainMatcher.host(of: $0) } }
     var hasTOTP: Bool { !totpSecret.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    /// Every word must match somewhere; "#work" matches items tagged work.
     func matches(_ q: String) -> Bool {
-        guard !q.isEmpty else { return true }
-        // "#work" → items tagged work (prefix match: "#wo" also finds them)
-        if q.hasPrefix("#") {
-            let t = String(q.dropFirst()).lowercased()
-            return t.isEmpty ? !tags.isEmpty : tags.contains { $0.lowercased().hasPrefix(t) }
-        }
         // Also searches notes and custom fields (so "203.0.113" finds the login whose notes say which server it's on).
         // Passwords, card numbers and hidden custom values are never searched — typing part of a secret reveals nothing.
-        return title.localizedCaseInsensitiveContains(q) || username.localizedCaseInsensitiveContains(q)
-            || urls.contains { $0.localizedCaseInsensitiveContains(q) } || tags.contains { $0.localizedCaseInsensitiveContains(q) }
-            || notes.localizedCaseInsensitiveContains(q) || cardholder.localizedCaseInsensitiveContains(q)
-            || customFields.contains { $0.name.localizedCaseInsensitiveContains(q) || (!$0.hidden && $0.value.localizedCaseInsensitiveContains(q)) }
+        SearchQuery.matches(q, tags: tags, fields: [title, username, notes, cardholder] + urls
+            + customFields.flatMap { [$0.name, $0.hidden ? nil : $0.value] })
     }
 }
 

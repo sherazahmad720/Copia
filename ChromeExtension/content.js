@@ -142,17 +142,17 @@
     host.style.top = `${window.scrollY + r.bottom + 6}px`;
     host.style.left = `${window.scrollX + Math.max(8, r.right - 300)}px`;
     shadow.innerHTML = `<style>
-      .box{width:300px;font:13px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#141824;border:1px solid #dde1ec;
+      .box{width:300px;font:13px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#10222c;border:1px solid #cedbe1;
         border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);overflow:hidden}
-      @media (prefers-color-scheme: dark){.box{background:#1c1f2e;color:#eceeff;border-color:#2a3052}.sub{color:#a3a8cc!important}.row:hover{background:#262b45!important}}
+      @media (prefers-color-scheme: dark){.box{background:#172631;color:#eaf3f6;border-color:#2b404d}.sub{color:#bacbd3!important}.row:hover{background:#1f323f!important}.btn{background:#62cbdd!important;color:#06222a!important}}
       .head{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:600;font-size:12px;opacity:.8}
       .head img{width:16px;height:16px;border-radius:4px}
       .row{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer}
-      .row:hover{background:#f0f3fa}
-      .av{width:28px;height:28px;border-radius:7px;background:linear-gradient(135deg,#5b3fff,#22d3ee);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
-      .t{font-weight:600}.sub{font-size:11.5px;color:#5a6275}
+      .row:hover{background:#eaf1f4}
+      .av{width:28px;height:28px;border-radius:7px;background:linear-gradient(135deg,#0d7480,#1c5796);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+      .t{font-weight:600}.sub{font-size:11.5px;color:#3e525c}
       .msg{padding:10px 12px 14px;font-size:12px}
-      .btn{all:unset;cursor:pointer;background:#7c5cff;color:#fff;border-radius:7px;padding:6px 12px;font-weight:600;font-size:12px;margin:0 12px 12px}
+      .btn{all:unset;cursor:pointer;background:#0b6478;color:#fff;border-radius:7px;padding:6px 12px;font-weight:600;font-size:12px;margin:0 12px 12px}
     </style><div class="box"><div class="head"><img src="${ICON}">Copia</div><div class="body"><div class="msg">Loading…</div></div></div>`;
     document.documentElement.appendChild(host);
     dropdown = host;
@@ -243,7 +243,7 @@
     body.innerHTML = "";
     const search = document.createElement("input");
     search.placeholder = res.items.length ? "Search all 2FA codes" : `No code saved for ${location.hostname} — search all`;
-    search.style.cssText = "all:unset;display:block;margin:0 12px 8px;padding:6px 8px;border:1px solid #dde1ec;border-radius:7px;font-size:12px;width:calc(100% - 42px)";
+    search.style.cssText = "all:unset;display:block;margin:0 12px 8px;padding:6px 8px;border:1px solid #cedbe1;border-radius:7px;font-size:12px;width:calc(100% - 42px)";
     search.value = query;
     search.addEventListener("keydown", (e) => e.stopPropagation());
     search.addEventListener("input", () => {
@@ -332,15 +332,15 @@
     host.style.cssText = "position:fixed;top:14px;right:14px;z-index:2147483647;";
     const shadow = host.attachShadow({ mode: "closed" });
     shadow.innerHTML = `<style>
-      .bar{font:13px -apple-system,BlinkMacSystemFont,sans-serif;width:320px;background:#fff;color:#141824;border:1px solid #dde1ec;border-radius:14px;
+      .bar{font:13px -apple-system,BlinkMacSystemFont,sans-serif;width:320px;background:#fff;color:#10222c;border:1px solid #cedbe1;border-radius:14px;
         box-shadow:0 16px 40px rgba(0,0,0,.2);padding:14px;animation:in .25s ease}
-      @media (prefers-color-scheme: dark){.bar{background:#1c1f2e;color:#eceeff;border-color:#2a3052}.sub{color:#a3a8cc!important}.ghost{color:#a3a8cc!important}}
+      @media (prefers-color-scheme: dark){.bar{background:#172631;color:#eaf3f6;border-color:#2b404d}.sub{color:#bacbd3!important}.ghost{color:#bacbd3!important}.save{background:#62cbdd!important;color:#06222a!important}}
       @keyframes in{from{transform:translateY(-8px);opacity:0}}
       .top{display:flex;gap:10px;align-items:center}.top img{width:28px;height:28px;border-radius:7px}
-      .t{font-weight:700}.sub{color:#5a6275;font-size:12px;margin-top:2px;word-break:break-all}
+      .t{font-weight:700}.sub{color:#3e525c;font-size:12px;margin-top:2px;word-break:break-all}
       .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
       button{all:unset;cursor:pointer;border-radius:8px;padding:7px 14px;font-weight:600;font-size:12.5px}
-      .save{background:#7c5cff;color:#fff}.ghost{color:#5a6275}
+      .save{background:#0b6478;color:#fff}.ghost{color:#3e525c}
     </style>
     <div class="bar"><div class="top"><img src="${ICON}"><div>
       <div class="t"></div><div class="sub"></div></div></div>

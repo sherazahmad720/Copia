@@ -59,10 +59,17 @@ enum MainMenu {
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
-        let find = edit.addItem(withTitle: "Find", action: #selector(NSTextView.performFindPanelAction(_:)), keyEquivalent: "f")
-        find.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
+        edit.addItem(ClosureMenuItem(title: "Find", keyEquivalent: "f") { AppEnvironment.shared?.searchToken += 1 })
         editItem.submenu = edit
         main.addItem(editItem)
+
+        let viewItem = NSMenuItem()
+        let view = NSMenu(title: "View")
+        for (i, section) in MainSection.allCases.enumerated() where section != .settings {
+            view.addItem(ClosureMenuItem(title: section.label, keyEquivalent: "\(i + 1)") { AppEnvironment.shared?.openMain(section) })
+        }
+        viewItem.submenu = view
+        main.addItem(viewItem)
 
         let windowItem = NSMenuItem()
         let window = NSMenu(title: "Window")

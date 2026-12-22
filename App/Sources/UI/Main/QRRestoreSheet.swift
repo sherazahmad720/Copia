@@ -19,7 +19,6 @@ struct QRRestoreSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Restore from QR backup").font(theme.display(20)).foregroundStyle(theme.text)
-                    .textCase(theme.displayUppercase ? .uppercase : nil)
                 Spacer()
                 Button("Close") { dismiss() }.buttonStyle(SecondaryButtonStyle())
             }
@@ -67,7 +66,7 @@ struct QRRestoreSheet: View {
         }
         .padding(22)
         .frame(width: 560, height: scanning ? 600 : 420)
-        .background(ThemedBackdrop())
+        .background(theme.background)
     }
 
     private func add(_ payloads: [String]) {

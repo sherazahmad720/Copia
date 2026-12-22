@@ -64,7 +64,7 @@ public sealed class SettingsPage : Page
     {
         b.Children.Add(Ui.SectionTitle("Appearance"));
         var themes = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
-        foreach (var id in new[] { "system", "aurora", "folio", "phosphor", "riso" }) themes.Children.Add(ThemeCard(id));
+        foreach (var id in ThemeCards.Ids) themes.Children.Add(ThemeCards.Card(id, V.Theme, 196, x => Set(v => v.Theme = x)));
         b.Children.Add(themes);
 
         b.Children.Add(Ui.SectionTitle("Shortcuts"));
@@ -81,50 +81,6 @@ public sealed class SettingsPage : Page
 
         b.Children.Add(Ui.SectionTitle("Tip"));
         b.Children.Add(Card(Ui.Text("Windows has its own clipboard history on Win+V. Copia keeps far more, adds images, tags, snippets and a vault — and its shortcut (Ctrl+Alt+V by default) doesn't clash with Win+V.", 12, null, "TextSecondary", wrap: true)));
-    }
-
-    private FrameworkElement ThemeCard(string id)
-    {
-        var selected = V.Theme == id;
-        var preview = new Grid { Width = 148, Height = 96, ClipToBounds = true };
-        void paint(ThemeSpec t, Grid target)
-        {
-            target.Background = ThemeManager.Backdrop(t);
-            var side = new Border { Width = 30, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(t.Sidebar) };
-            target.Children.Add(side);
-            var col = new StackPanel { Margin = new Thickness(38, 8, 8, 0) };
-            col.Children.Add(new TextBlock { Text = t.DisplayUppercase ? "CLIPBOARD" : "Clipboard", FontFamily = new FontFamily(t.DisplayFont), FontWeight = FontWeights.Bold, FontSize = 12, Foreground = new SolidColorBrush(t.Text) });
-            foreach (var (txt, sel) in new[] { ("Bank IBAN", true), ("https://example.com", false) })
-                col.Children.Add(new Border
-                {
-                    Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(5, 3, 5, 3), CornerRadius = new CornerRadius(Math.Min(t.RowRadius, 6)),
-                    Background = new SolidColorBrush(sel ? t.Selection : t.Surface), BorderBrush = new SolidColorBrush(t.Border), BorderThickness = new Thickness(t.RowBordered ? 1.5 : 0),
-                    Child = new TextBlock { Text = txt, FontFamily = new FontFamily(t.BodyFont), FontSize = 8.5, Foreground = new SolidColorBrush(t.Text) }
-                });
-            target.Children.Add(col);
-        }
-        if (id == "system")
-        {
-            var a = new Grid { Width = 74, HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = true }; paint(ThemeSpec.Folio, a);
-            var d = new Grid { Width = 74, HorizontalAlignment = HorizontalAlignment.Right, ClipToBounds = true }; paint(ThemeSpec.Aurora, d);
-            preview.Children.Add(a); preview.Children.Add(d);
-        }
-        else paint(ThemeSpec.Resolve(id, false), preview);
-        var frame = new Border { Child = preview, CornerRadius = new CornerRadius(8), ClipToBounds = true, BorderThickness = new Thickness(selected ? 2.5 : 1) };
-        frame.SetResourceReference(Border.BorderBrushProperty, selected ? "Accent" : "Border");
-        var spec = id == "system" ? null : ThemeSpec.Resolve(id, false);
-        var blurb = id switch
-        {
-            "aurora" => "Frosted glass over a soft aurora", "folio" => "Warm paper, serif ink, ruled lines",
-            "phosphor" => "Dense terminal green, keyboard-first", "riso" => "Bold poster blocks, hard shadows", _ => "Aurora at night, Folio by day"
-        };
-        var col2 = new StackPanel { Width = 150, Margin = new Thickness(0, 0, 14, 14), Cursor = Cursors.Hand };
-        col2.Children.Add(frame);
-        var name = Ui.Text((spec?.Label ?? "Automatic") + (selected ? "  ✓" : ""), 12, FontWeights.SemiBold); name.Margin = new Thickness(0, 6, 0, 0);
-        col2.Children.Add(name);
-        col2.Children.Add(Ui.Text(blurb, 10, null, "TextTertiary", wrap: true));
-        col2.MouseLeftButtonUp += (_, _) => Set(x => x.Theme = id);
-        return col2;
     }
 
     // ── Clipboard ──
@@ -463,7 +419,7 @@ public sealed class HotkeyRecorder : Border
         SetResourceReference(BackgroundProperty, "Elevated");
         SetResourceReference(BorderBrushProperty, "Border");
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(Math.Min(ThemeManager.Current.ButtonRadius, 8));
+        CornerRadius = new CornerRadius(ThemeSpec.ButtonRadius);
         MouseLeftButtonUp += (_, _) => Start();
         PreviewKeyDown += OnKey;
         LostKeyboardFocus += (_, _) => Stop();
@@ -507,5 +463,48 @@ public sealed class HotkeyRecorder : Border
         _combo = new HotkeyCombo(KeyInterop.VirtualKeyFromKey(key), m);
         _changed(_combo);
         Stop();
+    }
+}
+
+/// Automatic, day and night, each shown as a small picture of the app.
+public static class ThemeCards
+{
+    public static readonly string[] Ids = { "system", "day", "night" };
+
+    public static FrameworkElement Card(string id, string current, double width, Action<string> pick)
+    {
+        var selected = ThemeSpec.Normalize(current) == id;
+        var height = Math.Round(width * 0.54);
+        var preview = new Grid { Width = width, Height = height, Clip = new RectangleGeometry(new Rect(0, 0, width, height), 9, 9) };
+        preview.Children.Add(Picture(id == "night" ? ThemeSpec.Night : ThemeSpec.Day, width, height));
+        if (id == "system")
+        {
+            var night = Picture(ThemeSpec.Night, width, height);
+            night.Clip = Geometry.Parse(FormattableString.Invariant($"M {width * 0.62},0 L {width},0 L {width},{height} L {width * 0.38},{height} Z"));
+            preview.Children.Add(night);
+        }
+        var frame = new Border { Child = preview, CornerRadius = new CornerRadius(11), Padding = new Thickness(selected ? 1 : 2), BorderThickness = new Thickness(selected ? 2 : 1), HorizontalAlignment = HorizontalAlignment.Left };
+        frame.SetResourceReference(Border.BorderBrushProperty, selected ? "Accent" : "Border");
+        var (label, blurb) = id switch { "day" => ("Day", "Clear sky and dark ink"), "night" => ("Night", "Moonlight, easy on the eyes"), _ => ("Automatic", "Follows Windows") };
+        var name = Ui.Text(label + (selected ? "  ✓" : ""), 12.5, FontWeights.SemiBold); name.Margin = new Thickness(0, 7, 0, 0);
+        var col = new StackPanel { Margin = new Thickness(0, 0, 14, 14), Cursor = Cursors.Hand, Background = Brushes.Transparent, Children = { frame, name, Ui.Text(blurb, 11, null, "TextTertiary") } };
+        col.MouseLeftButtonUp += (_, _) => pick(id);
+        return col;
+    }
+
+    private static FrameworkElement Picture(ThemeSpec t, double width, double height)
+    {
+        var side = new Grid { Width = Math.Round(width * 0.27), HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(t.Sidebar), ClipToBounds = true };
+        var hills = Art.Hills(t, width * 0.36); hills.VerticalAlignment = VerticalAlignment.Bottom; hills.HorizontalAlignment = HorizontalAlignment.Left;
+        side.Children.Add(hills);
+        var col = new StackPanel { Margin = new Thickness(side.Width + 9, 7, 8, 0) };
+        TextBlock text(string s, double size, FontWeight weight) => new() { Text = s, FontFamily = new FontFamily(ThemeSpec.BodyFont), FontSize = size, FontWeight = weight, Foreground = new SolidColorBrush(t.Text), VerticalAlignment = VerticalAlignment.Center };
+        col.Children.Add(text("Clipboard", 12, FontWeights.Bold));
+        foreach (var (s, kind, on) in new[] { ("Bank details", 0, true), ("example.com", 1, false), ("Holiday.png", 2, false) })
+        {
+            var dot = new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 5, 0), Background = new SolidColorBrush(t.Kinds[kind]) };
+            col.Children.Add(new Border { Child = Ui.Row(dot, text(s, 9, FontWeights.Medium)), Padding = new Thickness(5, 3, 5, 3), Margin = new Thickness(0, 3, 0, 0), CornerRadius = new CornerRadius(5), Background = on ? new SolidColorBrush(t.Selection) : null });
+        }
+        return new Grid { Width = width, Height = height, Background = new SolidColorBrush(t.Background), Children = { side, col } };
     }
 }

@@ -26,7 +26,7 @@ final class QuickPanelModel {
         case clipboard, snippets, codes, vault
         var id: Int { rawValue }
         var label: String { ["Clipboard", "Snippets", "Codes", "Vault"][rawValue] }
-        var symbol: String { ["doc.on.clipboard", "text.badge.plus", "clock.badge.checkmark", "lock.shield"][rawValue] }
+        var symbol: String { ["clipboard", "character.cursor.ibeam", "ellipsis.rectangle", "lock.shield"][rawValue] }
         var needsVault: Bool { self == .codes || self == .vault }
     }
 
@@ -34,7 +34,9 @@ final class QuickPanelModel {
     var query = "" { didSet { if query != oldValue { selected = 0 } } }
     var filter: ClipFilter = .all { didSet { selected = 0 } }
     var selected = 0
-    var showActions = false
+    var showActions = false { didSet { if showActions != oldValue { actionQuery = ""; actionSelected = 0 } } }
+    /// Typing while the ⌘K menu is open filters it.
+    var actionQuery = "" { didSet { actionSelected = 0 } }
     var actionSelected = 0
     var focusToken = 0
     var unlockPassword = ""
@@ -90,7 +92,7 @@ final class QuickPanelModel {
 
     func move(_ delta: Int) {
         if showActions {
-            let n = actions.count
+            let n = visibleActions.count
             guard n > 0 else { return }
             actionSelected = (actionSelected + delta + n) % n
             return
@@ -101,9 +103,20 @@ final class QuickPanelModel {
     }
 
     var filters: [ClipFilter] {
-        var f: [ClipFilter] = [.all, .pinned, .kind(.text), .kind(.link), .kind(.image), .kind(.file), .kind(.color)]
-        f += env.clipboard.allTags.prefix(6).map { ClipFilter.tag($0) }
-        return f
+        let used = env.clipboard.usedFilters(maxTags: 6)
+        return used.contains(filter) ? used : used + [filter]
+    }
+
+    /// ← → with nothing typed: next or previous filter.
+    func moveFilter(_ delta: Int) {
+        let f = filters
+        guard f.count > 1 else { return }
+        let i = f.firstIndex(of: filter) ?? 0
+        filter = f[(i + delta + f.count) % f.count]
+    }
+
+    var visibleActions: [PanelAction] {
+        actions.filter { SearchQuery.matches(actionQuery, tags: [], fields: [$0.title]) }
     }
 
     // MARK: Actions (⌘K)
@@ -114,7 +127,7 @@ final class QuickPanelModel {
         case .clipboard:
             guard let item = selectedClip else { return [] }
             var a: [PanelAction] = [
-                PanelAction(title: "Paste", symbol: "doc.on.clipboard", shortcut: "↩") { c.pasteClip(item, plain: false) },
+                PanelAction(title: "Paste", symbol: "clipboard", shortcut: "↩") { c.pasteClip(item, plain: false) },
                 PanelAction(title: "Copy to clipboard", symbol: "doc.on.doc", shortcut: "⌘C") { c.copyClip(item) },
                 PanelAction(title: item.isPinned ? "Unpin" : "Pin", symbol: item.isPinned ? "pin.slash" : "pin", shortcut: "⌘P") {
                     self.env.clipboard.togglePin(item.id)
@@ -127,7 +140,7 @@ final class QuickPanelModel {
                         a.append(PanelAction(title: "Paste as \(t.label)", symbol: t.symbol) { c.pasteText(out) })
                     }
                 }
-                a.append(PanelAction(title: "Save as snippet…", symbol: "text.badge.plus") { c.hide(); self.env.saveAsSnippet(item) })
+                a.append(PanelAction(title: "Save as snippet…", symbol: "character.cursor.ibeam") { c.hide(); self.env.saveAsSnippet(item) })
                 a.append(PanelAction(title: "Move to vault as secure note…", symbol: "lock.doc") { c.hide(); self.env.moveToVault(item) })
             }
             if item.kind == .image {
@@ -142,7 +155,7 @@ final class QuickPanelModel {
             a.append(PanelAction(title: "Edit in Copia…", symbol: "square.and.pencil", shortcut: "⌘O") {
                 c.hide(); self.env.selectedClipID = item.id; self.env.openMain(.clipboard)
             })
-            a.append(PanelAction(title: "Delete", symbol: "trash", shortcut: "⌘⌫", destructive: true) { self.env.clipboard.delete([item.id]) })
+            a.append(PanelAction(title: "Delete", symbol: "trash", shortcut: "⌘⌫", destructive: true) { c.deleteSelected() })
             return a
         case .snippets:
             guard let s = selectedSnippet else { return [] }
@@ -168,7 +181,7 @@ final class QuickPanelModel {
             if v.kind == .login {
                 a.append(PanelAction(title: "Copy password", symbol: "key", shortcut: "↩") { c.vaultPrimary(v) })
                 a.append(PanelAction(title: "Copy username", symbol: "person", shortcut: "⇧↩") { c.vaultCopyUsername(v) })
-                if v.hasTOTP { a.append(PanelAction(title: "Copy one-time code", symbol: "clock.badge.checkmark", shortcut: "⌥↩") { c.vaultCopyTOTP(v) }) }
+                if v.hasTOTP { a.append(PanelAction(title: "Copy one-time code", symbol: "ellipsis.rectangle", shortcut: "⌥↩") { c.vaultCopyTOTP(v) }) }
                 a.append(PanelAction(title: "Fill username & password", symbol: "rectangle.and.pencil.and.ellipsis", shortcut: "⌃↩") { c.vaultFill(v) })
                 if let u = v.urls.first, let url = URL(string: u.contains("://") ? u : "https://" + u) {
                     a.append(PanelAction(title: "Open website", symbol: "safari") { c.hide(); NSWorkspace.shared.open(url) })
@@ -227,7 +240,15 @@ final class QuickPanelController: NSObject, NSWindowDelegate {
         let size = NSSize(width: model.showPreview ? 800 : 500, height: 500)
         panel.setContentSize(size)
         panel.setFrameOrigin(origin(for: size))
+        let fade = !panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        panel.alphaValue = fade ? 0 : 1
         panel.makeKeyAndOrderFront(nil)
+        if fade {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.09
+                panel.animator().alphaValue = 1
+            }
+        }
         installMonitor()
         model.focusToken &+= 1
 
@@ -327,6 +348,8 @@ final class QuickPanelController: NSObject, NSWindowDelegate {
             return true
         case kVK_DownArrow: model.move(1); return true
         case kVK_UpArrow: model.move(-1); return true
+        case kVK_LeftArrow where canStepFilter(flags): model.moveFilter(-1); return true
+        case kVK_RightArrow where canStepFilter(flags): model.moveFilter(1); return true
         case kVK_PageDown: model.move(8); return true
         case kVK_PageUp: model.move(-8); return true
         case kVK_Tab where !cmd:
@@ -339,7 +362,7 @@ final class QuickPanelController: NSObject, NSWindowDelegate {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             if vaultLocked { return false }   // the password field submits
             if model.showActions {
-                let acts = model.actions
+                let acts = model.visibleActions
                 if acts.indices.contains(model.actionSelected) { acts[model.actionSelected].run() }
                 model.showActions = false
                 return true
@@ -360,7 +383,7 @@ final class QuickPanelController: NSObject, NSWindowDelegate {
         }
         switch chars {
         case "k":
-            if !model.actions.isEmpty { model.showActions.toggle(); model.actionSelected = 0 }
+            if !model.actions.isEmpty || model.showActions { model.showActions.toggle() }
             return true
         case "p":
             if model.mode == .clipboard, let item = model.selectedClip { env.clipboard.togglePin(item.id) }
@@ -383,6 +406,10 @@ final class QuickPanelController: NSObject, NSWindowDelegate {
             env.settings.value.showPreviewPane = model.showPreview
             resizeForPreview()
             return true
+        case "z" where !shift && model.query.isEmpty && !model.showActions && model.mode == .clipboard && env.clipboard.canUndoDelete:
+            env.undoDeleteClips()
+            if let id = env.selectedClipID, let i = model.clipResults.firstIndex(where: { $0.id == id }) { model.selected = i }
+            return true
         case ",":
             hide(); env.openSettings()
             return true
@@ -393,13 +420,22 @@ final class QuickPanelController: NSObject, NSWindowDelegate {
             break
         }
         if code == kVK_Delete || code == kVK_ForwardDelete {
-            if model.mode == .clipboard, let item = model.selectedClip {
-                env.clipboard.delete([item.id])
-                model.selected = min(model.selected, max(0, model.count - 1))
-            }
+            deleteSelected()
             return true
         }
         return false
+    }
+
+    /// ← → belong to the text cursor as soon as something is typed.
+    private func canStepFilter(_ flags: NSEvent.ModifierFlags) -> Bool {
+        model.mode == .clipboard && model.query.isEmpty && !model.showActions
+            && flags.isDisjoint(with: [.command, .option, .control, .shift])
+    }
+
+    func deleteSelected() {
+        guard model.mode == .clipboard, let item = model.selectedClip else { return }
+        env.deleteClips([item.id])
+        model.selected = min(model.selected, max(0, model.count - 1))
     }
 
     private func primary(shift: Bool, option: Bool, control: Bool, command: Bool) {
@@ -499,7 +535,7 @@ final class QuickPanelController: NSObject, NSWindowDelegate {
         let code = cfg.code()
         if env.paste.canPostEvents {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.env.paste.insert(code) }
-            Toast.shared.show("Code \(code) entered", icon: "clock.badge.checkmark")
+            Toast.shared.show("Code \(code) entered", icon: "ellipsis.rectangle")
         } else {
             env.copySecret(code, label: "One-time code")
         }

@@ -2,20 +2,19 @@ import SwiftUI
 import AppKit
 import Observation
 
-/// Four complete visual directions (not just palettes). Research summary:
-///  • Aurora Glass — Apple "Liquid Glass" era: translucent layers over a luminous backdrop, rounded type.
-///  • Folio        — editorial / serif revival (Things 3 restraint, "modern retro serif"): paper, ink, rules.
-///  • Phosphor     — dense, keyboard-first utility (Raycast/Linear lineage) with terminal character.
-///  • Riso Pop     — Swiss grid + neubrutalism: hard borders, offset shadows, flat poster colour.
+/// Copia has one look, Magpie, by day and by night. A magpie collects things and keeps them safe, so:
+///  • ink, white and the teal-to-blue sheen of its feathers colour the interface;
+///  • gold is kept for treasure: whatever you pinned, starred or unlocked;
+///  • the bird itself lives in the app and reacts to what you do (see Magpie.swift).
 enum ThemeID: String, Codable, CaseIterable, Identifiable {
-    case system, aurora, folio, phosphor, riso
+    case system, day, night
     var id: String { rawValue }
 
     init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
         switch raw {
-        case "graphite": self = .phosphor          // migrate older theme names
-        case "daylight", "sand": self = .folio
+        case "aurora", "phosphor", "graphite": self = .night          // looks from older versions
+        case "folio", "riso", "daylight", "sand": self = .day
         default: self = ThemeID(rawValue: raw) ?? .system
         }
     }
@@ -23,59 +22,25 @@ enum ThemeID: String, Codable, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .system: return "Automatic"
-        case .aurora: return "Aurora Glass"
-        case .folio: return "Folio"
-        case .phosphor: return "Phosphor"
-        case .riso: return "Riso Pop"
+        case .day: return "Day"
+        case .night: return "Night"
         }
     }
     var blurb: String {
         switch self {
-        case .system: return "Aurora at night, Folio by day"
-        case .aurora: return "Frosted glass over a soft aurora"
-        case .folio: return "Warm paper, serif ink, ruled lines"
-        case .phosphor: return "Dense terminal green, keyboard-first"
-        case .riso: return "Bold poster blocks, hard shadows"
+        case .system: return "Follows your Mac"
+        case .day: return "Clear sky and dark ink"
+        case .night: return "Moonlight, easy on the eyes"
         }
     }
-}
-
-enum FontSpec {
-    case system(Font.Design)
-    case custom(regular: String, medium: String, semibold: String, bold: String)
-
-    func font(_ size: CGFloat, _ weight: Font.Weight) -> Font {
-        switch self {
-        case .system(let design):
-            return .system(size: size, weight: weight, design: design)
-        case .custom(let r, let m, let s, let b):
-            let name: String
-            switch weight {
-            case .ultraLight, .thin, .light, .regular: name = r
-            case .medium: name = m
-            case .semibold: name = s
-            default: name = b
-            }
-            return .custom(name, size: size)
-        }
-    }
-}
-
-enum ShadowKind { case none, soft, hard }
-enum IconContainer { case none, circle, square, squircle }
-
-enum Backdrop {
-    case none
-    case image(String, opacity: Double, tiled: Bool)
-    case terminal          // scanlines + vignette drawn in code
 }
 
 struct Theme: Equatable {
-    let id: ThemeID
     let isDark: Bool
 
     // Colour
     let background: Color
+    /// The sky: sidebar, panel header and footer. Matches the top edge of the hills artwork.
     let sidebar: Color
     let surface: Color
     let surfaceHover: Color
@@ -87,163 +52,90 @@ struct Theme: Equatable {
     let accent: Color
     let accentText: Color
     let selection: Color
+    /// Pins, stars and keys. A fill colour; use `warning` for words.
+    let gold: Color
     let success: Color
     let warning: Color
     let danger: Color
-
-    // Typography
-    var displayFont: FontSpec = .system(.rounded)
-    var bodyFont: FontSpec = .system(.default)
-    var monoFont: FontSpec = .system(.monospaced)
-    var textScale: CGFloat = 1
-    var displayUppercase = false
-    var labelTracking: CGFloat = 0.6
-    var labelPrefix = ""
-    var labelAccent = false
-    var labelTag = false
+    /// The two ends of the feather sheen.
+    let sheenColors: [Color]
+    /// Feather hues that tell kinds of clips apart: text, link, image, file.
+    let kinds: [Color]
 
     // Shape & density
-    var cardRadius: CGFloat = 12
-    var rowRadius: CGFloat = 8
-    var buttonRadius: CGFloat = 8
-    var pillRadius: CGFloat = 999
-    var borderWidth: CGFloat = 1
-    var shadow: ShadowKind = .soft
-    var rowPadding: CGFloat = 6
-    var rowSpacing: CGFloat = 2
-    var rowDividers = false
-    var rowBordered = false
+    let cardRadius: CGFloat = 14
+    let rowRadius: CGFloat = 9
+    let buttonRadius: CGFloat = 8
+    /// Small things inside controls: keyboard hints, keyword chips, menu rows.
+    let chipRadius: CGFloat = 6
+    let rowPadding: CGFloat = 8
+    let rowSpacing: CGFloat = 2
 
-    // Icons
-    var iconFilled = false
-    var iconRendering: SymbolRenderingMode = .monochrome
-    var iconContainer: IconContainer = .squircle
+    static func == (a: Theme, b: Theme) -> Bool { a.isDark == b.isDark }
 
-    // Materials & signature details
-    var backdrop: Backdrop = .none
-    var glass = false
-    var grain: Double = 0
-    var selectionGlow = false
-    var blinkingCursor = false
-    var dropCapPinned = false
-    var kindTags = false
-
-    static func == (a: Theme, b: Theme) -> Bool { a.id == b.id && a.isDark == b.isDark }
-
-    var accentSoft: Color { accent.opacity(isDark ? 0.2 : 0.13) }
+    var accentSoft: Color { accent.opacity(isDark ? 0.18 : 0.11) }
+    /// Marks what you searched for.
+    var matchFill: Color { gold.opacity(isDark ? 0.34 : 0.42) }
+    /// Gold for small symbols: deep enough to see on white.
+    var treasure: Color { isDark ? gold : Color(hex: 0xB87A00) }
+    var sheen: LinearGradient { LinearGradient(colors: sheenColors, startPoint: .topLeading, endPoint: .bottomTrailing) }
     var colorScheme: ColorScheme { isDark ? .dark : .light }
     var nsAppearance: NSAppearance? { NSAppearance(named: isDark ? .darkAqua : .aqua) }
-    var panelRadius: CGFloat { max(cardRadius, 0) }
 
     // MARK: Fonts — mirrors Font.system(size:weight:design:) so call sites read naturally
 
     func font(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
-        let s = size * textScale
         switch design {
-        case .rounded: return displayFont.font(s * (id == .riso ? 1.06 : 1), weight)
-        case .monospaced: return monoFont.font(s * (id == .phosphor ? 1 : 0.95), weight)
-        default: return bodyFont.font(s, weight)
+        case .rounded: return display(size, weight)
+        case .monospaced: return .system(size: size * 0.95, weight: weight, design: .monospaced)
+        default: return .system(size: size, weight: weight)
         }
     }
 
-    func display(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font { font(size: size, weight: weight, design: .rounded) }
+    /// Titles. Avenir Next ships with every Mac and has the same cut-paper shapes as the artwork.
+    func display(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font {
+        let face: String
+        switch weight {
+        case .ultraLight, .thin, .light, .regular: face = "AvenirNext-Regular"
+        case .medium: face = "AvenirNext-Medium"
+        case .semibold: face = "AvenirNext-DemiBold"
+        default: face = "AvenirNext-Bold"
+        }
+        return .custom(face, fixedSize: size)
+    }
+
+    /// Keyboard symbols (⌘ ⇧ ⌥ ↩ ⌫).
+    func keyFont(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font { .system(size: size, weight: weight, design: .rounded) }
 
     static func resolve(_ id: ThemeID, systemDark: Bool) -> Theme {
         switch id {
-        case .system: return systemDark ? .aurora : .folio
-        case .aurora: return .aurora
-        case .folio: return .folio
-        case .phosphor: return .phosphor
-        case .riso: return .riso
+        case .system: return systemDark ? .night : .day
+        case .day: return .day
+        case .night: return .night
         }
     }
 
-    // MARK: - The four themes
+    // MARK: - Day and night
 
-    static let aurora: Theme = {
-        var t = Theme(
-            id: .aurora, isDark: true,
-            background: Color(hex: 0x0B0E1A), sidebar: Color(hex: 0x11152A, alpha: 0.7), surface: Color(hex: 0x161B30, alpha: 0.72),
-            surfaceHover: Color(hex: 0x1E2440, alpha: 0.85), elevated: Color(hex: 0x232A4A), border: Color.white.opacity(0.12),
-            text: Color(hex: 0xF2F4FF), textSecondary: Color(hex: 0xA9B0D0), textTertiary: Color(hex: 0x7A82A6),
-            accent: Color(hex: 0x9D8CFF), accentText: Color(hex: 0x0B0E1A), selection: Color(hex: 0x9D8CFF, alpha: 0.22),
-            success: Color(hex: 0x4ADE9B), warning: Color(hex: 0xFFC857), danger: Color(hex: 0xFF6B81))
-        t.displayFont = .system(.rounded)
-        t.cardRadius = 16; t.rowRadius = 10; t.buttonRadius = 10; t.pillRadius = 999
-        t.borderWidth = 0.5; t.shadow = .soft
-        t.rowPadding = 9; t.rowSpacing = 4
-        t.iconFilled = true; t.iconRendering = .hierarchical; t.iconContainer = .circle
-        t.backdrop = .image("aurora", opacity: 0.95, tiled: false)
-        t.glass = true; t.grain = 0.03; t.selectionGlow = true
-        return t
-    }()
+    static let day = Theme(
+        isDark: false,
+        background: Color(hex: 0xF7FAFB), sidebar: Color(hex: 0xE1EBEE), surface: Color(hex: 0xFFFFFF),
+        surfaceHover: Color(hex: 0xEAF1F4), elevated: Color(hex: 0xFFFFFF), border: Color(hex: 0xCEDBE1),
+        text: Color(hex: 0x10222C), textSecondary: Color(hex: 0x3E525C), textTertiary: Color(hex: 0x51656F),
+        accent: Color(hex: 0x0B6478), accentText: .white, selection: Color(hex: 0x0B6478, alpha: 0.12),
+        gold: Color(hex: 0xF2B632), success: Color(hex: 0x17724A), warning: Color(hex: 0x855800), danger: Color(hex: 0xB3262E),
+        sheenColors: [Color(hex: 0x0D7480), Color(hex: 0x1C5796)],
+        kinds: [Color(hex: 0x0B6478), Color(hex: 0x2A62B8), Color(hex: 0x6450BE), Color(hex: 0x1F7A5A)])
 
-    static let folio: Theme = {
-        var t = Theme(
-            id: .folio, isDark: false,
-            background: Color(hex: 0xF6F1E7), sidebar: Color(hex: 0xEDE4D3), surface: Color(hex: 0xFBF8F1),
-            surfaceHover: Color(hex: 0xF1EADC), elevated: Color(hex: 0xFFFDF8), border: Color(hex: 0xDDD2BE),
-            text: Color(hex: 0x2A231C), textSecondary: Color(hex: 0x65584A), textTertiary: Color(hex: 0x8C7E6D),
-            accent: Color(hex: 0xB23E1C), accentText: .white, selection: Color(hex: 0xB23E1C, alpha: 0.12),
-            success: Color(hex: 0x3F6B2E), warning: Color(hex: 0x8F5A0B), danger: Color(hex: 0xA42C27))
-        t.displayFont = .system(.serif)
-        t.bodyFont = .custom(regular: "Charter-Roman", medium: "Charter-Roman", semibold: "Charter-Bold", bold: "Charter-Bold")
-        t.monoFont = .custom(regular: "Menlo-Regular", medium: "Menlo-Regular", semibold: "Menlo-Bold", bold: "Menlo-Bold")
-        t.textScale = 1.06
-        t.labelTracking = 1.2; t.labelAccent = true
-        t.cardRadius = 6; t.rowRadius = 4; t.buttonRadius = 6; t.pillRadius = 4
-        t.borderWidth = 1; t.shadow = .none
-        t.rowPadding = 11; t.rowSpacing = 0; t.rowDividers = true
-        t.iconFilled = false; t.iconRendering = .monochrome; t.iconContainer = .none
-        t.backdrop = .image("paper", opacity: 0.85, tiled: true)
-        t.dropCapPinned = true
-        return t
-    }()
-
-    static let phosphor: Theme = {
-        var t = Theme(
-            id: .phosphor, isDark: true,
-            background: Color(hex: 0x0A0C0A), sidebar: Color(hex: 0x0E120E), surface: Color(hex: 0x121712),
-            surfaceHover: Color(hex: 0x172017), elevated: Color(hex: 0x1A1F1A), border: Color(hex: 0x243024),
-            text: Color(hex: 0xC8F7C5), textSecondary: Color(hex: 0x86B583), textTertiary: Color(hex: 0x668F63),
-            accent: Color(hex: 0x3DFF8A), accentText: Color(hex: 0x03140A), selection: Color(hex: 0x3DFF8A, alpha: 0.16),
-            success: Color(hex: 0x7CFFB2), warning: Color(hex: 0xFFB000), danger: Color(hex: 0xFF5F56))
-        t.displayFont = .system(.monospaced)
-        t.bodyFont = .system(.monospaced)
-        t.monoFont = .system(.monospaced)
-        t.textScale = 0.94
-        t.labelTracking = 1.0; t.labelPrefix = "// "
-        t.cardRadius = 4; t.rowRadius = 2; t.buttonRadius = 3; t.pillRadius = 3
-        t.borderWidth = 1; t.shadow = .none
-        t.rowPadding = 4; t.rowSpacing = 0; t.rowDividers = true
-        t.iconFilled = false; t.iconRendering = .monochrome; t.iconContainer = .none
-        t.backdrop = .terminal
-        t.blinkingCursor = true
-        return t
-    }()
-
-    static let riso: Theme = {
-        var t = Theme(
-            id: .riso, isDark: false,
-            background: Color(hex: 0xFAFAF5), sidebar: Color(hex: 0xFFE14D), surface: Color(hex: 0xFFFFFF),
-            surfaceHover: Color(hex: 0xF0F0EA), elevated: Color(hex: 0xFFFFFF), border: Color(hex: 0x111111),
-            text: Color(hex: 0x111111), textSecondary: Color(hex: 0x3A3A3A), textTertiary: Color(hex: 0x666666),
-            accent: Color(hex: 0x2B45FF), accentText: .white, selection: Color(hex: 0xFF5CA8, alpha: 0.28),
-            success: Color(hex: 0x00804F), warning: Color(hex: 0xB35C00), danger: Color(hex: 0xD91F26))
-        t.displayFont = .custom(regular: "HelveticaNeue-CondensedBlack", medium: "HelveticaNeue-CondensedBlack",
-                                semibold: "HelveticaNeue-CondensedBlack", bold: "HelveticaNeue-CondensedBlack")
-        t.bodyFont = .custom(regular: "HelveticaNeue", medium: "HelveticaNeue-Medium", semibold: "HelveticaNeue-Bold", bold: "HelveticaNeue-Bold")
-        t.monoFont = .custom(regular: "Menlo-Bold", medium: "Menlo-Bold", semibold: "Menlo-Bold", bold: "Menlo-Bold")
-        t.displayUppercase = true
-        t.labelTracking = 0.4; t.labelTag = true
-        t.cardRadius = 0; t.rowRadius = 0; t.buttonRadius = 0; t.pillRadius = 0
-        t.borderWidth = 2; t.shadow = .hard
-        t.rowPadding = 9; t.rowSpacing = 8; t.rowBordered = true
-        t.iconFilled = true; t.iconRendering = .monochrome; t.iconContainer = .square
-        t.backdrop = .image("halftone", opacity: 0.09, tiled: true)
-        t.kindTags = true
-        return t
-    }()
+    static let night = Theme(
+        isDark: true,
+        background: Color(hex: 0x0F1A22), sidebar: Color(hex: 0x182633), surface: Color(hex: 0x172631),
+        surfaceHover: Color(hex: 0x1F323F), elevated: Color(hex: 0x1C2E3A), border: Color(hex: 0x2B404D),
+        text: Color(hex: 0xEAF3F6), textSecondary: Color(hex: 0xBACBD3), textTertiary: Color(hex: 0x9AAFB9),
+        accent: Color(hex: 0x62CBDD), accentText: Color(hex: 0x06222A), selection: Color(hex: 0x62CBDD, alpha: 0.17),
+        gold: Color(hex: 0xF6C95C), success: Color(hex: 0x63D49D), warning: Color(hex: 0xF6C95C), danger: Color(hex: 0xFF8585),
+        sheenColors: [Color(hex: 0x6CD8CF), Color(hex: 0x79B6F5)],
+        kinds: [Color(hex: 0x62CBDD), Color(hex: 0x85B4F8), Color(hex: 0xB3A4F5), Color(hex: 0x6FD3A8)])
 }
 
 extension Color {
@@ -260,7 +152,7 @@ extension Color {
 @MainActor
 @Observable
 final class ThemeController {
-    private(set) var theme: Theme = .folio
+    private(set) var theme: Theme = .day
     @ObservationIgnored private var themeID: ThemeID = .system
     @ObservationIgnored private var observer: NSKeyValueObservation?
 
@@ -285,7 +177,7 @@ final class ThemeController {
 }
 
 private struct ThemeKey: EnvironmentKey {
-    static let defaultValue: Theme = .folio
+    static let defaultValue: Theme = .day
 }
 
 extension EnvironmentValues {

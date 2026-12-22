@@ -16,6 +16,7 @@ public sealed class VaultPage : Page
     private readonly ListBox _list = new();
     private readonly ContentControl _detail = new();
     private bool _editing;
+    private TextBox? _searchBox;
 
     public VaultPage(AppServices s) : base(s)
     {
@@ -33,12 +34,15 @@ public sealed class VaultPage : Page
 
     protected override void Render()
     {
+        var focus = PageLists.RememberFocus(_searchBox, _list);
+        _searchBox = null;
         Content = S.Vault.State switch
         {
             VaultState.Missing => Setup(),
             VaultState.Locked => LockScreen(),
             _ => Unlocked(),
         };
+        focus(_searchBox);
     }
 
     // ───────────── Setup ─────────────
@@ -46,8 +50,8 @@ public sealed class VaultPage : Page
     private FrameworkElement Setup()
     {
         var pw = ""; var confirm = ""; var ack = false;
-        var col = new StackPanel { Width = 460, Margin = new Thickness(0, 50, 0, 30) };
-        var icon = Ui.IconTile(Ui.G.Shield, 64); icon.HorizontalAlignment = HorizontalAlignment.Center; col.Children.Add(icon);
+        var col = new StackPanel { Width = 460, Margin = new Thickness(0, 30, 0, 30) };
+        col.Children.Add(new Magpie(Pose.Key, 110) { HorizontalAlignment = HorizontalAlignment.Center });
         var t = Ui.Display("Create your vault", 24); t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 14, 0, 4); col.Children.Add(t);
         var sub = Ui.Text("Passwords, 2FA codes, cards and secure notes — encrypted with AES-256 and stored only on this PC. The same vault file works in Copia for Mac.", 12.5, null, "TextSecondary", wrap: true);
         sub.TextAlignment = TextAlignment.Center; sub.Margin = new Thickness(0, 0, 0, 18); col.Children.Add(sub);
@@ -87,7 +91,7 @@ public sealed class VaultPage : Page
     private FrameworkElement LockScreen()
     {
         var col = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var icon = Ui.IconTile(Ui.G.Lock, 90); icon.HorizontalAlignment = HorizontalAlignment.Center; col.Children.Add(icon);
+        col.Children.Add(new Magpie(Pose.Sleep, 110) { HorizontalAlignment = HorizontalAlignment.Center });
         var title = Ui.Display("Vault locked", 22); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 16, 0, 14); col.Children.Add(title);
         var box = new PasswordBox { Width = 280, Background = Brushes.Transparent, BorderThickness = new Thickness(0), FontSize = 14 };
         box.SetResourceReference(Control.ForegroundProperty, "Text");
@@ -140,7 +144,9 @@ public sealed class VaultPage : Page
         col.Children.Add(keep);
         Loaded += (_, _) => box.Focus();
         Dispatcher.BeginInvoke(() => box.Focus(), DispatcherPriority.Input);
-        return col;
+        var land = Art.Landscape(150, faded: true); land.VerticalAlignment = VerticalAlignment.Bottom;
+        col.Margin = new Thickness(0, 0, 0, 90);   // clear of the hills
+        return new Grid { Children = { land, col } };
     }
 
     // ───────────── Unlocked ─────────────
@@ -185,6 +191,8 @@ public sealed class VaultPage : Page
             search.Margin = new Thickness(10);
             box.Text = _query;
             box.TextChanged += (_, _) => { _query = box.Text; FillList(); };
+            _searchBox = box;
+            PageLists.DownMovesTo(box, _list);
             DockPanel.SetDock(search, Dock.Top); listCol.Children.Add(search);
             if (_category == "health") { var hs = HealthSummary(); DockPanel.SetDock(hs, Dock.Top); listCol.Children.Add(hs); }
             listCol.Children.Add(Ui.Detach(_list));
@@ -231,13 +239,15 @@ public sealed class VaultPage : Page
     private void FillList()
     {
         var items = Filtered().ToList();
+        _list.SetValue(SelectableRow.QueryProperty, _query);
         _list.ItemsSource = items;
         if (S.VaultDraft != null) { _list.SelectedItem = null; _detail.Content = Editor(S.VaultDraft, isNew: true); return; }
         var sel = items.FirstOrDefault(i => i.Id == S.SelectedVault) ?? items.FirstOrDefault();
         _list.SelectedItem = sel;
         _detail.Content = sel != null ? DetailOrEditor()
-            : Ui.EmptyState(_category == "health" ? Ui.G.Health : Ui.G.Key, _category == "health" ? "All passwords look healthy" : "Nothing here yet",
-                _category == "health" ? "" : "Add an item, import from Google / Chrome / another manager, or save logins from the browser extension.");
+            : _query.Length > 0 ? Ui.EmptyState(Pose.Search, "No matches")
+            : _category == "health" ? Ui.EmptyState(Pose.Key, "All passwords look healthy")
+            : Ui.EmptyState(Pose.Key, "Nothing here yet", "Add an item, import from Google / Chrome / another manager, or save logins from the browser extension.");
     }
 
     private FrameworkElement DetailOrEditor()
@@ -678,7 +688,7 @@ public sealed class VaultPage : Page
             var items = S.Vault.Items.Where(i => i.HasTotp && i.Matches(_query)).OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).ToList();
             if (items.Count == 0)
             {
-                grid.Children.Add(new Border { Width = 600, Height = 300, Child = Ui.EmptyState(Ui.G.Clock, _query.Length > 0 ? "No matches" : "No 2FA codes yet",
+                grid.Children.Add(new Border { Width = 600, Height = 300, Child = Ui.EmptyState(_query.Length > 0 ? Pose.Search : Pose.Key, _query.Length > 0 ? "No matches" : "No 2FA codes yet", _query.Length > 0 ? "" :
                     $"Import everything from Google Authenticator in one go, or add a secret key. Then press {S.Settings.Value.WinHotkeyCodes} anywhere to type a code.") });
                 return;
             }

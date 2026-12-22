@@ -35,7 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="Assets\Themes\*.jpg" />
+    <Resource Include="Assets\Themes\*.jpg;Assets\Themes\*.png" />
     <Resource Include="Assets\copia.png" />
     <!-- The same Chrome extension as the Mac app, shipped next to Copia.exe -->
     <Content Include="..\..\..\ChromeExtension\**\*" LinkBase="ChromeExtension" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

@@ -14,7 +14,8 @@ public static class Dialogs
             WindowStartupLocation = owner?.IsVisible == true ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
             ResizeMode = ResizeMode.CanResizeWithGrip
         };
-        w.SetResourceReference(Window.BackgroundProperty, "BackdropBrush");
+        w.SetResourceReference(Window.BackgroundProperty, "Bg");
+        TitleBar.Follow(w);
         w.SetResourceReference(Window.ForegroundProperty, "Text");
         return w;
     }

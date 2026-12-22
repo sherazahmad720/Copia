@@ -67,12 +67,48 @@ public sealed class ClipItem
 
     [JsonIgnore] public string[] FilePaths => Kind == ClipKind.File ? (Text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
 
-    public bool Matches(string query)
+    public bool Matches(string query) => SearchQuery.Matches(query, Tags, Title, Text, SourceAppName);
+
+    /// The row label while searching: shows the matching part of a long text.
+    public string LabelFor(string? query)
     {
-        if (string.IsNullOrWhiteSpace(query)) return true;
-        var q = query.Trim();
-        bool has(string? s) => s != null && s.Contains(q, StringComparison.OrdinalIgnoreCase);
-        return has(Title) || has(Text) || has(SourceAppName) || Tags.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrWhiteSpace(query) || Kind is not (ClipKind.Text or ClipKind.Link) || !string.IsNullOrWhiteSpace(Title) || Text == null) return DisplayTitle;
+        var flat = Regex.Replace((Text.Length > 20_000 ? Text[..20_000] : Text).Trim(), @"\s+", " ");
+        if (flat.Length == 0) return DisplayTitle;
+        var part = SearchQuery.Excerpt(flat, query);
+        return part.Length > 300 ? part[..300] : part;
+    }
+
+    private static readonly string[] CodeMarks = { "{", "}", ";", "=>", "func ", "def ", "const ", "</", "SELECT ", " --", "$(" };
+    /// Drawn in the mono font when the text reads like code.
+    [JsonIgnore]
+    public bool LooksLikeCode
+    {
+        get
+        {
+            if (Kind != ClipKind.Text || Text == null) return false;
+            var t = Text.Length > 4000 ? Text[..4000] : Text;
+            return CodeMarks.Where(t.Contains).Take(2).Count() >= 2;
+        }
+    }
+
+    /// "62 characters · 3 lines", "1200×800 · 240 KB", "2 files"
+    [JsonIgnore]
+    public string Stats
+    {
+        get
+        {
+            switch (Kind)
+            {
+                case ClipKind.Image: return $"{ImageWidth}×{ImageHeight} · {UI.Ui.Bytes(ImageBytes ?? 0)}";
+                case ClipKind.File: return Words.Counted(FilePaths.Length, "file");
+                case ClipKind.Text:
+                    var t = Text ?? "";
+                    var lines = t.Split('\n').Length;
+                    return Words.Counted(t.Length, "character") + (lines > 1 ? " · " + Words.Counted(lines, "line") : "");
+                default: return "";
+            }
+        }
     }
 
     public static string HashOf(byte[] data) => Convert.ToHexString(SHA256.HashData(data).AsSpan(0, 16)).ToLowerInvariant();
@@ -142,6 +178,7 @@ public sealed class Snippet
         else if (t.Split(' ').Any(w => w.StartsWith(q))) s = 600;
         else if (k.Contains(q) || t.Contains(q)) s = 500;
         else if (!IsProtected && Content.ToLowerInvariant().Contains(q)) s = 300;
+        else if (q.Contains(' ') && SearchQuery.Matches(q, Array.Empty<string>(), k, t, Folder, IsProtected ? null : Content)) s = 250;
         else if (IsSubsequence(q, k + " " + t)) s = 200;
         return s is int v ? v + Math.Min(UseCount, 50) : null;
     }
@@ -280,20 +317,9 @@ public sealed class VaultItem
         return JsonSerializer.Deserialize<VaultItem>(json, Json.Options)!;
     }
 
-    public bool Matches(string query)
-    {
-        if (string.IsNullOrWhiteSpace(query)) return true;
-        var q = query.Trim();
-        if (q.StartsWith('#'))
-        {
-            var t = q[1..].ToLowerInvariant();
-            return t.Length == 0 ? Tags.Count > 0 : Tags.Any(x => x.ToLowerInvariant().StartsWith(t));
-        }
-        bool has(string s) => s.Contains(q, StringComparison.OrdinalIgnoreCase);
-        // Also searches notes and custom fields; passwords, card numbers and hidden custom values are never searched.
-        return has(Title) || has(Username) || Urls.Any(has) || Tags.Any(has) || has(Notes) || has(Cardholder)
-            || CustomFields.Any(f => has(f.Name) || (!f.Hidden && has(f.Value)));
-    }
+    /// Also searches notes and custom fields; passwords, card numbers and hidden custom values are never searched.
+    public bool Matches(string query) => SearchQuery.Matches(query, Tags,
+        new string?[] { Title, Username, Notes, Cardholder }.Concat(Urls).Concat(CustomFields.SelectMany(f => new[] { f.Name, f.Hidden ? null : f.Value })).ToArray());
 }
 
 /// On-disk vault format (identical to the Mac app).

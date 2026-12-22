@@ -178,6 +178,11 @@ struct TOTPConfig {
         return String(repeating: "0", count: max(0, digits - num.count)) + num
     }
 
+    /// "123456" → "123 456"
+    static func grouped(_ code: String) -> String {
+        code.count >= 6 ? String(code.prefix(code.count / 2)) + " " + String(code.suffix(code.count - code.count / 2)) : code
+    }
+
     func secondsRemaining(at date: Date = Date()) -> Int {
         period - Int(date.timeIntervalSince1970) % period
     }

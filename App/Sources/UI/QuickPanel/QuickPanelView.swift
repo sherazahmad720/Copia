@@ -15,7 +15,9 @@ struct QuickPanelView: View {
     let env: AppEnvironment
     @Bindable var model: QuickPanelModel
     @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
+    @Namespace private var tabs
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,10 +29,15 @@ struct QuickPanelView: View {
             Divider().overlay(theme.border)
             footer
         }
-        .background(ThemedBackdrop())
-        .overlay(RoundedRectangle(cornerRadius: theme.panelRadius, style: .continuous)
-            .stroke(theme.id == .riso ? theme.border : theme.border, lineWidth: theme.id == .riso ? 2.5 : 1))
-        .clipShape(RoundedRectangle(cornerRadius: theme.panelRadius, style: .continuous))
+        .background(alignment: .top) {
+            // Sky at the top, clearing into the page.
+            ZStack(alignment: .top) {
+                theme.background
+                LinearGradient(colors: [theme.sidebar, theme.background], startPoint: .top, endPoint: .bottom).frame(height: 170)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous).strokeBorder(theme.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
         .overlay(alignment: .bottomTrailing) {
             if model.showActions { ActionMenu(model: model).padding(.trailing, 14).padding(.bottom, 44) }
         }
@@ -53,13 +60,21 @@ struct QuickPanelView: View {
                         Image(systemName: m.symbol).font(theme.font(size: 11, weight: .semibold))
                         Text(m.label).font(theme.font(size: 12, weight: .semibold))
                     }
-                    .foregroundStyle(model.mode == m ? theme.text : theme.textTertiary)
+                    .foregroundStyle(model.mode == m ? theme.text : theme.textSecondary)
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: min(theme.buttonRadius, 7)).fill(model.mode == m ? (theme.kindTags ? Color(hex: 0xFFE14D) : theme.surface) : .clear))
-                    .overlay(RoundedRectangle(cornerRadius: min(theme.buttonRadius, 7)).stroke(model.mode == m ? theme.border : .clear, lineWidth: theme.id == .riso ? 2 : 1))
+                    .background {
+                        if model.mode == m {
+                            RoundedRectangle(cornerRadius: theme.buttonRadius).fill(theme.surface)
+                                .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius).stroke(theme.border, lineWidth: 1))
+                                .matchedGeometryEffect(id: "tab", in: tabs)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(model.mode == m ? .isSelected : [])
             }
+            .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: model.mode)
             Spacer()
             if model.mode == .clipboard && env.monitor.isPaused {
                 Label("Paused", systemImage: "pause.circle.fill").font(theme.font(size: 11, weight: .medium))
@@ -75,18 +90,35 @@ struct QuickPanelView: View {
             }
             IconButton(symbol: "macwindow", help: "Open Copia (⌘O)", size: 12) { env.quickPanel.hide(); env.openMain() }
         }
-        .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 6)
+        .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 8)
     }
 
     private var searchBar: some View {
-        SearchField(text: $model.query, placeholder: placeholder, focus: $searchFocused, large: true)
+        SearchField(text: model.showActions ? $model.actionQuery : $model.query, placeholder: placeholder, focus: $searchFocused, large: true)
             .disabled(model.mode.needsVault && !env.vault.isUnlocked)
-            .padding(.horizontal, 12).padding(.bottom, 8)
+            .overlay(alignment: .topTrailing) {
+                // Perched on the search field, unless there's no room or it's already standing in the empty list.
+                if model.showPreview && !locked && model.count > 0 {
+                    Magpie(pose: pose, height: 46)
+                        .background(alignment: .topLeading) { SkyLight(size: 17).offset(x: -2, y: 5) }
+                        .padding(.trailing, 104).offset(y: -46)
+                }
+            }
+            .padding(.horizontal, 12).padding(.bottom, 10)
+    }
+
+    private var locked: Bool { model.mode.needsVault && !env.vault.isUnlocked }
+
+    private var pose: Magpie.Pose {
+        if !(model.showActions ? model.actionQuery : model.query).isEmpty { return .search }
+        if model.mode.needsVault { return .key }
+        return env.monitor.isPaused ? .sleep : .alert
     }
 
     private var placeholder: String {
+        if model.showActions { return "Search actions" }
         switch model.mode {
-        case .clipboard: return "Search \(env.clipboard.items.count) clipboard items"
+        case .clipboard: return "Search \(counted(env.clipboard.items.count, "clipboard item"))"
         case .snippets: return "Search snippets"
         case .codes: return env.vault.isUnlocked ? "Search 2FA codes" : "Vault is locked"
         case .vault: return env.vault.isUnlocked ? "Search vault or #tag" : "Vault is locked"
@@ -94,13 +126,19 @@ struct QuickPanelView: View {
     }
 
     private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(model.filters) { f in
-                    Pill(title: f.label, selected: model.filter == f) { model.filter = f; model.focusToken &+= 1 }
+        HStack(spacing: 8) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(model.filters) { f in
+                            Pill(title: f.label, selected: model.filter == f) { model.filter = f; model.focusToken &+= 1 }.id(f)
+                        }
+                    }
+                    .padding(.vertical, 1).padding(.leading, 12)
                 }
+                .onChange(of: model.filter) { _, f in proxy.scrollTo(f) }
             }
-            .padding(.horizontal, 12)
+            if model.query.isEmpty { KeyCap("← →").help("Change the filter").padding(.trailing, 12) }
         }
         .padding(.bottom, 8)
     }
@@ -109,10 +147,14 @@ struct QuickPanelView: View {
 
     @ViewBuilder private var content: some View {
         HStack(spacing: 0) {
-            list.frame(width: model.showPreview ? 360 : nil)
-            if model.showPreview {
+            // With nothing to preview, the message gets the whole width.
+            let split = model.showPreview && !locked && model.count > 0
+            list.frame(width: split ? 360 : nil).frame(maxWidth: split ? nil : .infinity)
+                .environment(\.searchText, model.query)
+            if split {
                 Divider().overlay(theme.border)
-                preview.frame(maxWidth: .infinity, maxHeight: .infinity)
+                preview.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .environment(\.searchText, model.query)
             }
         }
         .frame(maxHeight: .infinity)
@@ -133,7 +175,7 @@ struct QuickPanelView: View {
         let items = model.codeResults
         return Group {
             if items.isEmpty {
-                EmptyState(symbol: "clock.badge.checkmark", title: model.query.isEmpty ? "No 2FA codes yet" : "No matches",
+                EmptyState(pose: model.query.isEmpty ? .key : .search, title: model.query.isEmpty ? "No 2FA codes yet" : "No matches",
                            message: model.query.isEmpty ? "Import from Google Authenticator or add a 2FA secret to any login in the Vault." : "")
             } else {
                 ScrollViewReader { proxy in
@@ -162,7 +204,7 @@ struct QuickPanelView: View {
         let items = model.clipResults
         return Group {
             if items.isEmpty {
-                EmptyState(symbol: "doc.on.clipboard", title: model.query.isEmpty ? "Nothing copied yet" : "No matches",
+                EmptyState(pose: model.query.isEmpty ? .alert : .search, title: model.query.isEmpty ? "Nothing copied yet" : "No matches",
                            message: model.query.isEmpty ? "Copy anything — text, links, images, files — and it shows up here." : "")
             } else {
                 ScrollViewReader { proxy in
@@ -189,7 +231,7 @@ struct QuickPanelView: View {
         let items = model.snippetResults
         return Group {
             if items.isEmpty {
-                EmptyState(symbol: "text.badge.plus", title: "No snippets", message: "Create snippets in Copia, then type \(env.settings.value.snippetTrigger)keyword anywhere.")
+                EmptyState(pose: model.query.isEmpty ? .carry : .search, title: model.query.isEmpty ? "No snippets" : "No matches", message: !model.query.isEmpty ? "" : "Create snippets in Copia, then type \(env.settings.value.snippetTrigger)keyword anywhere.")
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -215,7 +257,7 @@ struct QuickPanelView: View {
         let items = model.vaultResults
         return Group {
             if items.isEmpty {
-                EmptyState(symbol: "key", title: model.query.isEmpty ? "Vault is empty" : "No matches",
+                EmptyState(pose: model.query.isEmpty ? .key : .search, title: model.query.isEmpty ? "Vault is empty" : "No matches",
                            message: model.query.isEmpty ? "Add logins in Copia or save them from Chrome." : "")
             } else {
                 ScrollViewReader { proxy in
@@ -245,7 +287,7 @@ struct QuickPanelView: View {
         case .snippets:
             if let s = model.selectedSnippet { SnippetPreview(snippet: s) } else { Color.clear }
         case .codes:
-            if env.vault.isUnlocked, let v = model.selectedCode { VaultQuickPreview(item: v) } else { Color.clear }
+            if env.vault.isUnlocked, let v = model.selectedCode { CodePreview(item: v) } else { Color.clear }
         case .vault:
             if env.vault.isUnlocked, let v = model.selectedVault { VaultQuickPreview(item: v) } else { Color.clear }
         }
@@ -256,11 +298,17 @@ struct QuickPanelView: View {
     private var footer: some View {
         HStack(spacing: 14) {
             switch model.mode {
+            case _ where locked:
+                KeyHint(key: "↩", label: "Unlock")
             case .clipboard:
                 KeyHint(key: "↩", label: "Paste")
                 KeyHint(key: "⇧↩", label: "Plain")
-                KeyHint(key: "⌘P", label: "Pin")
-                KeyHint(key: "⌘⌫", label: "Delete")
+                KeyHint(key: "⌘P", label: model.selectedClip?.isPinned == true ? "Unpin" : "Pin")
+                if env.clipboard.canUndoDelete && model.query.isEmpty {
+                    KeyHint(key: "⌘Z", label: "Undo delete")
+                } else {
+                    KeyHint(key: "⌘⌫", label: "Delete")
+                }
             case .snippets:
                 KeyHint(key: "↩", label: "Insert")
                 KeyHint(key: "⌘C", label: "Copy")
@@ -275,7 +323,7 @@ struct QuickPanelView: View {
                 KeyHint(key: "⌃↩", label: "Fill")
             }
             Spacer()
-            KeyHint(key: "⌘K", label: "Actions")
+            if !locked { KeyHint(key: "⌘K", label: "Actions") }
             KeyHint(key: "⇥", label: "Switch")
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -290,32 +338,26 @@ struct ClipRow: View {
     let index: Int
     let selected: Bool
     @Environment(\.theme) private var theme
+    @Environment(\.searchText) private var query
 
     var body: some View {
         HStack(spacing: 10) {
-            if theme.dropCapPinned && item.isPinned && (item.kind == .text || item.kind == .link) {
-                Text(String(item.displayTitle.first ?? "•"))
-                    .font(theme.display(26, .bold)).foregroundStyle(theme.accent)
-                    .frame(width: 30, height: 30)
-                    .overlay(alignment: .topTrailing) { Rectangle().fill(theme.accent).frame(width: 2, height: 12).offset(x: 4, y: -4) }
-            } else {
-                ClipThumb(item: item, size: 30)
-            }
+            ClipThumb(item: item, size: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.displayTitle)
-                    .font(theme.font(size: 12.5, weight: .medium))
+                MatchText(item.label(matching: query))
+                    .font(item.looksLikeCode ? theme.font(size: 12, weight: .regular, design: .monospaced) : theme.font(size: 12.5, weight: .medium))
                     .foregroundStyle(theme.text)
                     .lineLimit(item.kind == .text ? 2 : 1)
                 HStack(spacing: 5) {
                     SourceAppIcon(bundleID: item.sourceBundleID, size: 11)
-                    Text(meta).font(theme.font(size: 10.5)).foregroundStyle(theme.textTertiary).lineLimit(1)
+                    MatchText(meta).font(theme.font(size: 10.5)).foregroundStyle(theme.textTertiary).lineLimit(1)
                 }
             }
             Spacer(minLength: 4)
             if item.isSensitive { Image(systemName: "eye.slash.fill").font(theme.font(size: 10)).foregroundStyle(theme.warning).help("Sensitive — auto-deletes") }
-            if item.isPinned { Image(systemName: "pin.fill").font(theme.font(size: 10)).foregroundStyle(theme.accent) }
+            if item.isPinned { Image(systemName: "pin.fill").font(theme.font(size: 10)).foregroundStyle(theme.treasure) }
             if index < 9 {
-                Text("⌘\(index + 1)").font(theme.font(size: 10, weight: .medium, design: .rounded))
+                Text("⌘\(index + 1)").font(theme.keyFont(10, weight: .medium))
                     .foregroundStyle(selected ? theme.textSecondary : theme.textTertiary)
             }
         }
@@ -345,12 +387,11 @@ struct ClipThumb: View {
             } else if item.kind == .file, let url = item.fileURLs.first {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
             } else {
-                IconTile(symbol: item.kind.symbol, size: size, fillOverride: theme.kindTags ? item.kind.risoColor : nil)
+                IconTile(symbol: item.kind.symbol, size: size, tint: theme.tint(item.kind))
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: theme.iconContainer == .circle && item.kind != .image ? size / 2 : min(theme.rowRadius + 2, 7), style: .continuous))
-        .overlay(theme.id == .riso && (item.kind == .image || item.kind == .color) ? Rectangle().stroke(theme.border, lineWidth: 2) : nil)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
     }
 }
 
@@ -362,19 +403,15 @@ struct SnippetRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(snippet.keyword.isEmpty ? "—" : snippet.keyword)
-                .font(theme.font(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(theme.accent)
-                .padding(.horizontal, 6).padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: min(theme.pillRadius, 6)).fill(theme.accentSoft))
-                .overlay(theme.id == .riso ? Rectangle().stroke(theme.border, lineWidth: 1.5) : nil)
             VStack(alignment: .leading, spacing: 2) {
-                Text(snippet.displayTitle).font(theme.font(size: 12.5, weight: .medium)).foregroundStyle(theme.text).lineLimit(1)
-                Text(snippet.preview).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary).lineLimit(1)
+                MatchText(snippet.displayTitle).font(theme.font(size: 12.5, weight: .medium)).foregroundStyle(theme.text).lineLimit(1)
+                MatchText(snippet.preview).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary).lineLimit(1)
             }
             Spacer(minLength: 4)
             if snippet.vaultLink != nil { Image(systemName: "link").font(theme.font(size: 10)).foregroundStyle(theme.accent) }
             else if snippet.isProtected { Image(systemName: "lock.fill").font(theme.font(size: 10)).foregroundStyle(theme.warning) }
+            // On the right, so titles line up whatever the keyword's length.
+            if !snippet.keyword.isEmpty { KeywordChip(keyword: snippet.keyword).layoutPriority(1) }
         }
         .rowChrome(selected: selected)
     }
@@ -386,21 +423,15 @@ struct VaultAvatar: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let palette: [UInt32] = [0x6C5CE7, 0x0984E3, 0x00B894, 0xE17055, 0xD63031, 0xE84393, 0x00CEC9, 0xFDCB6E]
+        let palette: [UInt32] = [0x0D6E80, 0x2A62B8, 0x6450BE, 0x1F7A5A, 0xA84A28, 0x9E3A6C, 0x7D5C0E, 0x4A6272]   // all readable under white
         let key = item.primaryHost ?? item.title
         let idx = abs(key.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % palette.count
         ZStack {
-            Group {
-                if theme.iconContainer == .circle { Circle().fill(Color(hex: palette[idx]).gradient) }
-                else if theme.id == .riso { Rectangle().fill(Color(hex: palette[idx])).overlay(Rectangle().stroke(theme.border, lineWidth: 2)) }
-                else if theme.id == .phosphor { RoundedRectangle(cornerRadius: 2).stroke(theme.accent, lineWidth: 1) }
-                else if theme.id == .folio { RoundedRectangle(cornerRadius: 4).fill(theme.accent.opacity(0.12)) }
-                else { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: palette[idx]).gradient) }
-            }
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Color(hex: palette[idx]))
             if item.kind == .login {
                 Text(String((item.title.first ?? "?")).uppercased())
                     .font(theme.display(size * 0.45, .bold))
-                    .foregroundStyle(theme.id == .phosphor ? theme.accent : (theme.id == .folio ? theme.accent : .white))
+                    .foregroundStyle(.white)
             } else {
                 Image(systemName: item.kind.symbol).font(theme.font(size: size * 0.4, weight: .semibold)).foregroundStyle(.white)
             }
@@ -418,12 +449,12 @@ struct VaultRow: View {
         HStack(spacing: 10) {
             VaultAvatar(item: item)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(theme.font(size: 12.5, weight: .medium)).foregroundStyle(theme.text).lineLimit(1)
-                Text(item.subtitle).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary).lineLimit(1)
+                MatchText(item.title).font(theme.font(size: 12.5, weight: .medium)).foregroundStyle(theme.text).lineLimit(1)
+                MatchText(item.subtitle).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if item.hasTOTP { Image(systemName: "clock.badge.checkmark").font(theme.font(size: 10)).foregroundStyle(theme.textTertiary) }
-            if item.favorite { Image(systemName: "star.fill").font(theme.font(size: 10)).foregroundStyle(theme.warning) }
+            if item.hasTOTP { Image(systemName: "ellipsis.rectangle").font(theme.font(size: 10)).foregroundStyle(theme.textTertiary) }
+            if item.favorite { Image(systemName: "star.fill").font(theme.font(size: 10)).foregroundStyle(theme.treasure) }
         }
         .rowChrome(selected: selected)
     }
@@ -433,6 +464,7 @@ struct VaultRow: View {
 
 struct ClipPreview: View {
     let item: ClipItem
+    /// The quick panel shows where an item came from here; the main window has that in its header.
     var compact = false
     @Environment(\.theme) private var theme
 
@@ -443,10 +475,12 @@ struct ClipPreview: View {
                     contentView
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
+                .padding(compact ? 14 : 18)
             }
-            Divider().overlay(theme.border)
-            metaView.padding(12)
+            if compact {
+                Divider().overlay(theme.border)
+                metaView.padding(.horizontal, 14).padding(.vertical, 10)
+            }
         }
     }
 
@@ -455,37 +489,46 @@ struct ClipPreview: View {
         case .image:
             if let name = item.imageFile, let img = ImageStore.image(name) {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: theme.rowRadius))
+                    .overlay(RoundedRectangle(cornerRadius: theme.rowRadius).stroke(theme.border, lineWidth: 1))
                     .frame(maxWidth: .infinity)
             }
         case .color:
-            let hex = (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            ColorSwatch(hex: hex).frame(height: 120)
-            Text(hex.uppercased()).font(theme.font(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(theme.text)
-                .textSelection(.enabled)
+            ColorPreview(hex: (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+        case .link:
+            if let url = item.linkURL, let host = url.host() {
+                VStack(alignment: .leading, spacing: 4) {
+                    MatchText(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
+                        .font(theme.display(17, .bold)).foregroundStyle(theme.text)
+                    MatchText(url.absoluteString)
+                        .font(theme.font(size: 12)).foregroundStyle(theme.textSecondary)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+                Button { NSWorkspace.shared.open(url) } label: { Label("Open link", systemImage: "arrow.up.right") }
+                    .buttonStyle(SecondaryButtonStyle())
+            } else { plain }
         case .file:
             ForEach(item.fileURLs, id: \.self) { url in
-                HStack(spacing: 8) {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 22, height: 22)
+                HStack(spacing: 10) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(url.lastPathComponent).font(theme.font(size: 12.5, weight: .medium)).foregroundStyle(theme.text)
-                        Text(url.deletingLastPathComponent().path).font(theme.font(size: 10.5)).foregroundStyle(theme.textTertiary).lineLimit(1)
+                        Text(url.lastPathComponent).font(theme.font(size: 13, weight: .medium)).foregroundStyle(theme.text)
+                        Text(url.deletingLastPathComponent().path).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary)
+                            .lineLimit(1).truncationMode(.middle)
                     }
                 }
             }
-        default:
-            Text(String((item.text ?? "").prefix(compact ? 6000 : 60000)))
-                .font(theme.font(size: 12.5, design: looksLikeCode ? .monospaced : .default))
-                .foregroundStyle(theme.text)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        case .text: plain
         }
     }
 
-    private var looksLikeCode: Bool {
-        guard let t = item.text else { return false }
-        let markers = ["{", "}", ";", "=>", "func ", "def ", "const ", "</", "SELECT "]
-        return markers.filter { t.contains($0) }.count >= 2
+    private var plain: some View {
+        MatchText(String((item.text ?? "").prefix(compact ? 6000 : 60000)))
+            .font(theme.font(size: compact ? 12.5 : 13, design: item.looksLikeCode ? .monospaced : .default))
+            .lineSpacing(item.looksLikeCode ? 2 : 3)
+            .foregroundStyle(theme.text)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var metaView: some View {
@@ -496,29 +539,70 @@ struct ClipPreview: View {
                 Spacer()
                 Text(item.copiedAt.formatted(date: .abbreviated, time: .shortened)).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary)
             }
-            Text(stats).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary)
+            if !stats.isEmpty { Text(stats).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary) }
             if !item.tags.isEmpty {
                 FlowLayout(spacing: 4) { ForEach(item.tags, id: \.self) { TagChip(tag: $0) } }
             }
-            if item.isSensitive, let exp = item.expiresAt {
-                Label("Sensitive · deletes \(exp.formatted(.relative(presentation: .named)))", systemImage: "eye.slash")
-                    .font(theme.font(size: 11)).foregroundStyle(theme.warning)
-            }
+            SensitiveNote(item: item)
         }
     }
 
     private var stats: String {
-        switch item.kind {
-        case .image:
-            let bytes = Int64(item.imageBytes ?? 0).byteString
-            return "\(item.imageWidth ?? 0)×\(item.imageHeight ?? 0) px · \(bytes)"
-        case .file: return "\(item.fileURLs.count) file(s)"
-        default:
-            let t = item.text ?? ""
-            let words = t.split { $0.isWhitespace || $0.isNewline }.count
-            let lines = t.split(separator: "\n", omittingEmptySubsequences: false).count
-            return "\(t.count) characters · \(words) words · \(lines) lines · used \(item.useCount)×"
+        [item.stats, item.useCount > 0 ? "used \(item.useCount)×" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+struct SensitiveNote: View {
+    let item: ClipItem
+    @Environment(\.theme) private var theme
+    var body: some View {
+        if item.isSensitive, let exp = item.expiresAt {
+            Label("Sensitive · deletes \(exp.formatted(.relative(presentation: .named)))", systemImage: "eye.slash")
+                .font(theme.font(size: 11)).foregroundStyle(theme.warning)
         }
+    }
+}
+
+/// A big swatch plus the colour written the ways people paste it.
+struct ColorPreview: View {
+    let hex: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            RoundedRectangle(cornerRadius: theme.rowRadius).fill(Color(hexString: hex) ?? .gray).frame(height: 110)
+                .overlay(RoundedRectangle(cornerRadius: theme.rowRadius).stroke(theme.border, lineWidth: 1))
+            VStack(spacing: 2) {
+                ForEach(Self.formats(hex), id: \.0) { name, value in
+                    HStack(spacing: 10) {
+                        Text(name).font(theme.font(size: 11, weight: .semibold)).foregroundStyle(theme.textTertiary).frame(width: 36, alignment: .leading)
+                        Text(value).font(theme.font(size: 12.5, design: .monospaced)).foregroundStyle(theme.text).textSelection(.enabled)
+                        Spacer()
+                        IconButton(symbol: "doc.on.doc", help: "Copy \(name)", size: 11) {
+                            AppEnvironment.shared.paste.writeText(value); Toast.shared.show("\(name) copied")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    static func formats(_ hex: String) -> [(String, String)] {
+        guard let c = Color(hexString: hex), let n = NSColor(c).usingColorSpace(.sRGB) else { return [("HEX", hex)] }
+        let (r, g, b) = (n.redComponent, n.greenComponent, n.blueComponent)
+        let hi = max(r, g, b), lo = min(r, g, b), d = hi - lo, l = (hi + lo) / 2
+        let s = d == 0 ? 0 : d / (1 - abs(2 * l - 1))
+        var h: CGFloat = 0
+        if d > 0 {
+            if hi == r { h = ((g - b) / d).truncatingRemainder(dividingBy: 6) } else if hi == g { h = (b - r) / d + 2 } else { h = (r - g) / d + 4 }
+            h *= 60
+            if h < 0 { h += 360 }
+        }
+        func i(_ v: CGFloat) -> Int { Int((v * 255).rounded()) }
+        func p(_ v: CGFloat) -> Int { Int((v * 100).rounded()) }
+        return [("HEX", String(format: "#%02X%02X%02X", i(r), i(g), i(b))),
+                ("RGB", "rgb(\(i(r)), \(i(g)), \(i(b)))"),
+                ("HSL", "hsl(\(Int(h.rounded()) % 360), \(p(s))%, \(p(l))%)")]
     }
 }
 
@@ -529,7 +613,7 @@ struct SnippetPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(snippet.displayTitle).font(theme.font(size: 14, weight: .semibold)).foregroundStyle(theme.text)
+                Text(snippet.displayTitle).font(theme.display(16, .bold)).foregroundStyle(theme.text)
                 Spacer()
                 if !snippet.folder.isEmpty { Text(snippet.folder).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary) }
             }
@@ -539,56 +623,131 @@ struct SnippetPreview: View {
             ScrollView {
                 Text(snippet.vaultLink.map { "Linked to \(AppEnvironment.shared.linkDescription($0) ?? "a vault item") — always types its current value." }
                      ?? (snippet.isProtected ? "Protected — unlock the vault to view." : snippet.content))
-                    .font(theme.font(size: 12.5)).foregroundStyle(theme.text).textSelection(.enabled)
+                    .font(theme.font(size: 12.5)).lineSpacing(3).foregroundStyle(theme.text).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer(minLength: 0)
-            Text("Used \(snippet.useCount)×").font(theme.font(size: 11)).foregroundStyle(theme.textTertiary)
+            if snippet.useCount > 0 {
+                Text("Used \(snippet.useCount)×").font(theme.font(size: 11)).foregroundStyle(theme.textTertiary)
+            }
         }
         .padding(14)
     }
 }
 
+/// The selected vault item, with the key that copies each field beside it.
 struct VaultQuickPreview: View {
     let item: VaultItem
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                VaultAvatar(item: item, size: 38)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                VaultAvatar(item: item, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(theme.font(size: 15, weight: .semibold)).foregroundStyle(theme.text)
+                    Text(item.title).font(theme.display(16, .bold)).foregroundStyle(theme.text).lineLimit(2)
                     Text(item.kind.label).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary)
                 }
             }
-            switch item.kind {
-            case .login:
-                field("Username", item.username)
-                field("Password", String(repeating: "•", count: min(16, max(8, item.password.count))))
-                if item.hasTOTP, let cfg = TOTPConfig.parse(item.totpSecret) { TOTPView(config: cfg) }
-                if let u = item.urls.first { field("Website", u) }
-            case .card:
-                field("Cardholder", item.cardholder)
-                field("Number", item.subtitle)
-                field("Expires", item.cardExpiry)
-            case .note:
-                Text("Secure note · press ↩ to copy").font(theme.font(size: 12)).foregroundStyle(theme.textSecondary)
-            case .otp:
-                field("Account", item.username)
-                if let cfg = TOTPConfig.parse(item.totpSecret) { TOTPView(config: cfg) }
-                Text("↩ types the code into your app").font(theme.font(size: 11)).foregroundStyle(theme.textTertiary)
+            VStack(alignment: .leading, spacing: 0) {
+                switch item.kind {
+                case .login:
+                    field("Username", item.username, key: "⇧↩")
+                    field("Password", String(repeating: "•", count: min(14, max(8, item.password.count))), key: "↩")
+                    if let cfg = TOTPConfig.parse(item.totpSecret), item.hasTOTP { row("Code", key: "⌥↩") { TOTPView(config: cfg) } }
+                    if let u = item.urls.first { field("Website", u) }
+                case .card:
+                    field("Cardholder", item.cardholder)
+                    field("Number", item.subtitle, key: "↩")
+                    field("Expires", item.cardExpiry)
+                case .note:
+                    field("Secure note", "Hidden until you copy it", key: "↩")
+                case .otp:
+                    field("Account", item.username)
+                    if let cfg = TOTPConfig.parse(item.totpSecret) { row("Code", key: "↩") { TOTPView(config: cfg) } }
+                }
             }
-            Spacer()
+            if !item.tags.isEmpty { FlowLayout(spacing: 4) { ForEach(item.tags, id: \.self) { TagChip(tag: $0) } } }
         }
-        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
     }
 
-    private func field(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label.uppercased()).font(theme.font(size: 9.5, weight: .bold)).tracking(0.5).foregroundStyle(theme.textTertiary)
-            Text(value.isEmpty ? "—" : value).font(theme.font(size: 12.5)).foregroundStyle(theme.text).lineLimit(1)
+    @ViewBuilder private func field(_ label: String, _ value: String, key: String? = nil) -> some View {
+        if !value.isEmpty {
+            row(label, key: key) { Text(value).font(theme.font(size: 13)).foregroundStyle(theme.text).lineLimit(1).truncationMode(.middle) }
         }
+    }
+
+    private func row(_ label: String, key: String?, @ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label).font(theme.font(size: 11, weight: .medium)).foregroundStyle(theme.textTertiary)
+                content()
+            }
+            Spacer(minLength: 4)
+            if let key { KeyCap(key) }
+        }
+        .padding(.vertical, 9)
+        .overlay(alignment: .bottom) { Rectangle().fill(theme.border).frame(height: 1) }
+    }
+}
+
+/// The selected 2FA code, large enough to read across a desk. Shows the next code when this one is about to expire.
+struct CodePreview: View {
+    let item: VaultItem
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                VaultAvatar(item: item, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title).font(theme.display(16, .bold)).foregroundStyle(theme.text).lineLimit(2)
+                    if !item.subtitle.isEmpty { Text(item.subtitle).font(theme.font(size: 12)).foregroundStyle(theme.textSecondary).lineLimit(1) }
+                }
+            }
+            if let cfg = TOTPConfig.parse(item.totpSecret) {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    let left = cfg.secondsRemaining(at: ctx.date)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 14) {
+                            Text(TOTPConfig.grouped(cfg.code(at: ctx.date)))
+                                .font(theme.font(size: 42, weight: .semibold, design: .monospaced))
+                                .minimumScaleFactor(0.6).lineLimit(1)
+                                .foregroundStyle(left <= 5 ? theme.danger : theme.text)
+                                .textSelection(.enabled)
+                            CountdownRing(remaining: left, period: cfg.period, size: 34)
+                        }
+                        Text(left <= 10 ? "Next: \(TOTPConfig.grouped(cfg.code(at: ctx.date.addingTimeInterval(Double(cfg.period)))))" : "New code in \(left) seconds")
+                            .font(theme.font(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(theme.textSecondary)
+                    }
+                }
+            } else {
+                Text("This item's secret key isn't valid.").font(theme.font(size: 12.5)).foregroundStyle(theme.danger)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+    }
+}
+
+struct CountdownRing: View {
+    let remaining: Int
+    let period: Int
+    var size: CGFloat = 24
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(theme.textTertiary.opacity(0.28), lineWidth: size * 0.11)
+            Circle().trim(from: 0, to: CGFloat(remaining) / CGFloat(max(period, 1)))
+                .stroke(remaining <= 5 ? theme.danger : theme.accent, style: StrokeStyle(lineWidth: size * 0.11, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Text("\(remaining)").font(theme.keyFont(size * 0.38, weight: .bold)).foregroundStyle(theme.textSecondary)
+        }
+        .padding(size * 0.055)
+        .frame(width: size, height: size)
+        .accessibilityLabel("\(remaining) seconds left")
     }
 }
 
@@ -602,16 +761,9 @@ struct TOTPView: View {
             let code = config.code(at: ctx.date)
             let remaining = config.secondsRemaining(at: ctx.date)
             HStack(spacing: 10) {
-                Text(code.count == 6 ? String(code.prefix(3)) + " " + String(code.suffix(3)) : code)
+                Text(TOTPConfig.grouped(code))
                     .font(theme.font(size: 20, weight: .semibold, design: .monospaced)).foregroundStyle(theme.text)
-                ZStack {
-                    Circle().stroke(theme.border, lineWidth: 3)
-                    Circle().trim(from: 0, to: CGFloat(remaining) / CGFloat(config.period))
-                        .stroke(remaining <= 5 ? theme.danger : theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text("\(remaining)").font(theme.font(size: 9, weight: .bold)).foregroundStyle(theme.textSecondary)
-                }
-                .frame(width: 22, height: 22)
+                CountdownRing(remaining: remaining, period: config.period, size: 24)
                 if let onCopy {
                     IconButton(symbol: "doc.on.doc", help: "Copy code") { onCopy(code) }
                 }
@@ -628,7 +780,7 @@ struct VaultPanelLock: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "lock.shield.fill").font(theme.font(size: 34)).foregroundStyle(theme.accent)
+            Magpie(pose: env.vault.state == .missing ? .key : .sleep, height: 96)
             if env.vault.state == .missing {
                 Text("No vault yet").font(theme.font(size: 14, weight: .semibold)).foregroundStyle(theme.text)
                 Button("Create your vault…") { env.quickPanel.hide(); env.openMain(.vault) }.buttonStyle(PrimaryButtonStyle())
@@ -639,8 +791,9 @@ struct VaultPanelLock: View {
                         .textFieldStyle(.plain)
                         .font(theme.font(size: 13))
                         .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(theme.elevated))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.border))
+                        .background(RoundedRectangle(cornerRadius: theme.buttonRadius).fill(theme.elevated))
+                        .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius).stroke(theme.border, lineWidth: 1))
+                        .focusRing(pwFocused, radius: theme.buttonRadius)
                         .onSubmit { env.quickPanel.unlockWithPassword() }
                         .focused($pwFocused)
                         .frame(width: 220)
@@ -667,9 +820,9 @@ struct ActionMenu: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let actions = model.actions
+        let actions = model.visibleActions
         VStack(alignment: .leading, spacing: 0) {
-            Text("Actions").font(theme.font(size: 10.5, weight: .bold)).foregroundStyle(theme.textTertiary)
+            Text(actions.isEmpty ? "No matching actions" : "Actions").font(theme.font(size: 10.5, weight: .bold)).foregroundStyle(theme.textTertiary)
                 .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
             ScrollViewReader { proxy in
                 ScrollView {
@@ -678,13 +831,13 @@ struct ActionMenu: View {
                             HStack(spacing: 8) {
                                 Image(systemName: a.symbol).frame(width: 16)
                                     .foregroundStyle(a.destructive ? theme.danger : theme.textSecondary)
-                                Text(a.title).font(theme.font(size: 12.5))
+                                MatchText(a.title).font(theme.font(size: 12.5)).lineLimit(1)
                                     .foregroundStyle(a.destructive ? theme.danger : theme.text)
                                 Spacer()
-                                if !a.shortcut.isEmpty { Text(a.shortcut).font(theme.font(size: 11)).foregroundStyle(theme.textTertiary) }
+                                if !a.shortcut.isEmpty { Text(a.shortcut).font(theme.keyFont(11, weight: .medium)).foregroundStyle(theme.textTertiary) }
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(idx == model.actionSelected ? theme.selection : .clear))
+                            .background(RoundedRectangle(cornerRadius: theme.chipRadius).fill(idx == model.actionSelected ? theme.selection : .clear))
                             .contentShape(Rectangle())
                             .onTapGesture { a.run(); model.showActions = false }
                             .id(idx)
@@ -696,8 +849,9 @@ struct ActionMenu: View {
             }
         }
         .frame(width: 290, height: min(340, CGFloat(actions.count) * 30 + 40))
-        .background(RoundedRectangle(cornerRadius: 12).fill(theme.elevated).shadow(color: .black.opacity(0.3), radius: 16, y: 6))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.border))
+        .environment(\.searchText, model.actionQuery)
+        .background(RoundedRectangle(cornerRadius: theme.cardRadius).fill(theme.elevated).modifier(SoftShadow()))
+        .overlay(RoundedRectangle(cornerRadius: theme.cardRadius).stroke(theme.border, lineWidth: 1))
     }
 }
 
@@ -717,23 +871,16 @@ struct CodeRow: View {
         HStack(spacing: 10) {
             VaultAvatar(item: item, size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(item.title).font(theme.font(size: 12, weight: .medium)).foregroundStyle(theme.textSecondary).lineLimit(1)
-                Text(code.count == 6 ? String(code.prefix(3)) + " " + String(code.suffix(3)) : code)
+                MatchText(item.title).font(theme.font(size: 12, weight: .medium)).foregroundStyle(theme.textSecondary).lineLimit(1)
+                Text(TOTPConfig.grouped(code))
                     .font(theme.font(size: 19, weight: .semibold, design: .monospaced))
                     .foregroundStyle(remaining <= 5 ? theme.danger : theme.text)
                     .contentTransition(.numericText())
             }
             Spacer(minLength: 4)
-            ZStack {
-                Circle().stroke(theme.border, lineWidth: 2.5)
-                Circle().trim(from: 0, to: CGFloat(remaining) / CGFloat(max(period, 1)))
-                    .stroke(remaining <= 5 ? theme.danger : theme.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text("\(remaining)").font(theme.font(size: 9, weight: .bold)).foregroundStyle(theme.textSecondary)
-            }
-            .frame(width: 24, height: 24)
+            CountdownRing(remaining: remaining, period: period, size: 24)
             if index < 9 {
-                Text("⌘\(index + 1)").font(theme.font(size: 10, weight: .medium)).foregroundStyle(theme.textTertiary)
+                Text("⌘\(index + 1)").font(theme.keyFont(10, weight: .medium)).foregroundStyle(theme.textTertiary)
             }
         }
         .rowChrome(selected: selected)

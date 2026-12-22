@@ -9,8 +9,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: return "gearshape"
-        case .clipboard: return "doc.on.clipboard"
-        case .snippets: return "text.badge.plus"
+        case .clipboard: return "clipboard"
+        case .snippets: return "character.cursor.ibeam"
         case .vault: return "lock.shield"
         case .browser: return "globe"
         case .backup: return "externaldrive"
@@ -46,7 +46,7 @@ struct SettingsScreen: View {
                     case .about: AboutSettings(env: env)
                     }
                 }
-                .padding(22)
+                .padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 22)
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -63,9 +63,7 @@ private struct GeneralSettings: View {
 
     var body: some View {
         SectionTitle(title: "Appearance", symbol: "paintpalette")
-        FlowLayout(spacing: 14) {
-            ForEach(ThemeID.allCases) { id in ThemeCard(id: id, selected: env.settings.value.theme == id) { env.settings.value.theme = id } }
-        }
+        ThemePicker(env: env)
 
         SectionTitle(title: "Shortcuts", symbol: "command")
         Card {
@@ -125,6 +123,19 @@ private struct GeneralSettings: View {
     }
 }
 
+/// Automatic, day or night, each a small real rendering.
+struct ThemePicker: View {
+    let env: AppEnvironment
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            ForEach(ThemeID.allCases) { id in
+                ThemeCard(id: id, selected: env.settings.value.theme == id) { env.settings.value.theme = id }
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
 private struct ThemeCard: View {
     let id: ThemeID
     let selected: Bool
@@ -132,68 +143,69 @@ private struct ThemeCard: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
-                Group {
-                    if id == .system {
-                        HStack(spacing: 0) {
-                            ThemePreview().themed(.folio).frame(width: 74).clipped()
-                            ThemePreview().themed(.aurora).frame(width: 74).clipped()
-                        }
-                    } else {
-                        ThemePreview().themed(Theme.resolve(id, systemDark: false))
-                    }
+                ZStack {
+                    ThemePreview().themed(id == .night ? .night : .day)
+                    // Automatic: the same window, night on one side of the diagonal.
+                    if id == .system { ThemePreview().themed(.night).clipShape(NightHalf()) }
                 }
-                .frame(width: 148, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? theme.accent : theme.border, lineWidth: selected ? 2.5 : 1))
+                .frame(minWidth: 0, maxWidth: .infinity).frame(height: 122)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(selected ? theme.accent : theme.border, lineWidth: selected ? 2.5 : 1))
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
-                        Text(id.label).font(theme.font(size: 12, weight: .semibold)).foregroundStyle(theme.text)
+                        Text(id.label).font(theme.display(13, .semibold)).foregroundStyle(theme.text)
                         if selected { Image(systemName: "checkmark.circle.fill").font(theme.font(size: 11)).foregroundStyle(theme.accent) }
                     }
-                    Text(id.blurb).font(theme.font(size: 10)).foregroundStyle(theme.textTertiary).lineLimit(2)
-                        .frame(width: 148, alignment: .leading)
+                    Text(id.blurb).font(theme.font(size: 11)).foregroundStyle(theme.textSecondary)
                 }
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-/// A tiny but real rendering of a theme: backdrop, sidebar, display title, icon tiles and rows.
+private struct NightHalf: Shape {
+    func path(in r: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: r.midX + r.height * 0.22, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.midX - r.height * 0.22, y: r.maxY)); p.closeSubpath()
+        }
+    }
+}
+
+/// A tiny Copia window in one look.
 private struct ThemePreview: View {
     @Environment(\.theme) private var t
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            ThemedBackdrop()
-            HStack(spacing: 0) {
-                VStack(spacing: 6) {
-                    IconTile(symbol: "doc.on.clipboard", size: 16)
-                    IconTile(symbol: "text.badge.plus", size: 16, tint: t.textSecondary)
-                    IconTile(symbol: "lock.shield", size: 16, tint: t.textSecondary)
-                    Spacer()
-                }
-                .padding(.top, 8).frame(width: 30)
-                .background(t.glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(t.sidebar))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(t.displayUppercase ? "CLIPBOARD" : "Clipboard")
-                        .font(t.display(12)).foregroundStyle(t.text).lineLimit(1)
-                    row("Bank IBAN", selected: true)
-                    row("https://example.com", selected: false)
-                }
-                .padding(6)
+        HStack(spacing: 0) {
+            t.sidebar
+                .overlay(alignment: .bottom) { Hills().frame(width: 76, height: 76 / Hills.ratio) }
+                .frame(width: 58).clipped()
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Clipboard").font(t.display(12)).foregroundStyle(t.text).lineLimit(1)
+                row("Bank details", kind: .text, selected: true)
+                row("example.com", kind: .link, selected: false)
+                row("Holiday.png", kind: .image, selected: false)
             }
+            .padding(9)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(t.background)
         }
     }
 
-    private func row(_ s: String, selected: Bool) -> some View {
-        Text(s).font(t.font(size: 8.5, weight: .medium)).foregroundStyle(t.text).lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 5).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: min(t.rowRadius, 6)).fill(selected ? t.selection : t.surface))
-            .overlay(RoundedRectangle(cornerRadius: min(t.rowRadius, 6)).stroke(t.rowBordered ? t.border : .clear, lineWidth: t.rowBordered ? 1.5 : 0))
+    private func row(_ s: String, kind: ClipKind, selected: Bool) -> some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 3).fill(t.tint(kind)).frame(width: 9, height: 9)
+            Text(s).font(t.font(size: 9, weight: .medium)).foregroundStyle(t.text).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 5).padding(.vertical, 4.5)
+        .background(RoundedRectangle(cornerRadius: 5).fill(selected ? t.selection : .clear))
     }
 }
 
@@ -425,10 +437,10 @@ private struct VaultSettings: View {
             SectionTitle(title: "Change master password", symbol: "key")
             Card {
                 VStack(alignment: .leading, spacing: 10) {
-                    ThemedField(label: "CURRENT", text: $current, secure: true)
-                    ThemedField(label: "NEW", text: $new, secure: true)
+                    ThemedField(label: "Current", text: $current, secure: true)
+                    ThemedField(label: "New", text: $new, secure: true)
                     StrengthMeter(password: new)
-                    ThemedField(label: "CONFIRM NEW", text: $confirm, secure: true)
+                    ThemedField(label: "Confirm new", text: $confirm, secure: true)
                     HStack {
                         if let message { Text(message).font(theme.font(size: 11.5)).foregroundStyle(theme.textSecondary) }
                         Spacer()
@@ -702,7 +714,7 @@ private struct BackupSettings: View {
                         Text("Replace what I have").tag(true)
                     }.pickerStyle(.radioGroup).labelsHidden()
                     if b.vault != nil && options.vault && !options.replace && env.vault.state != .missing {
-                        ThemedField(label: "MASTER PASSWORD OF THE BACKED-UP VAULT", text: $options.vaultPassword, secure: true)
+                        ThemedField(label: "Master password of the backed-up vault", text: $options.vaultPassword, secure: true)
                         if !env.vault.isUnlocked {
                             Text("Unlock your current vault first to merge.").font(theme.font(size: 11)).foregroundStyle(theme.warning)
                         }

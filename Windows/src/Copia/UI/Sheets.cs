@@ -36,7 +36,7 @@ public static class ImportSheet
             tabs.Children.Add(Ui.Pill("Passwords", tab == 0, () => { tab = 0; draw(); }));
             tabs.Children.Add(Ui.Pill("2FA codes", tab == 1, () => { tab = 1; draw(); }));
             body.Content = !s.Vault.IsUnlocked
-                ? Ui.EmptyState(Ui.G.Lock, s.Vault.State == VaultState.Missing ? "Create your vault first" : "Unlock your vault first", "Imported items are encrypted into your vault.")
+                ? Ui.EmptyState(s.Vault.State == VaultState.Missing ? Pose.Key : Pose.Sleep, s.Vault.State == VaultState.Missing ? "Create your vault first" : "Unlock your vault first", "Imported items are encrypted into your vault.")
                 : tab == 0 ? Passwords(s) : Authenticator(s);
         }
         var head = new DockPanel { Margin = new Thickness(20) };
@@ -162,7 +162,7 @@ public static class ImportSheet
                 message.Text = $"Imported {n} code{(n == 1 ? "" : "s")} into Vault → Authenticator. Press {s.Settings.Value.WinHotkeyCodes} anywhere to type one.";
                 accounts.RemoveAll(a => picked.Contains(a.Id)); picked.Clear(); drawList();
             }, Ui.Kind.Primary);
-            if (accounts.Count == 0) { listHost.Children.Add(Ui.EmptyState(Ui.G.Qr, "Add an export QR", "Accounts appear here before anything is saved.")); return; }
+            if (accounts.Count == 0) { listHost.Children.Add(Ui.EmptyState(Pose.Search, "Add an export QR", "Accounts appear here before anything is saved.")); return; }
             foreach (var a in accounts)
             {
                 var aa = a;
@@ -352,15 +352,17 @@ public sealed class Onboarding : Window
 {
     private readonly AppServices _s;
     private int _step;
+    private readonly Magpie _bird = new(Pose.Alert, 96) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 14) };
 
     public Onboarding(AppServices s, Window? owner)
     {
         _s = s;
         Title = "Welcome to Copia";
-        Width = 620; Height = 480; ResizeMode = ResizeMode.NoResize;
+        Width = 640; Height = 560; ResizeMode = ResizeMode.NoResize;
         Owner = owner?.IsVisible == true ? owner : null;
         WindowStartupLocation = Owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
-        SetResourceReference(BackgroundProperty, "BackdropBrush");
+        SetResourceReference(BackgroundProperty, "Bg");
+        TitleBar.Follow(this);
         Draw();
         Closed += (_, _) => s.Settings.Update(x => x.OnboardingDone = true);
     }
@@ -368,22 +370,19 @@ public sealed class Onboarding : Window
     private void Draw()
     {
         var st = _s.Settings.Value;
-        var body = new StackPanel { Margin = new Thickness(30), VerticalAlignment = VerticalAlignment.Center };
+        var body = new StackPanel { Margin = new Thickness(30, 16, 30, 8), VerticalAlignment = VerticalAlignment.Center };
         void center(FrameworkElement e) { e.HorizontalAlignment = HorizontalAlignment.Center; body.Children.Add(e); }
         switch (_step)
         {
             case 0:
-                var logo = new System.Windows.Controls.Image { Width = 84, Height = 84 };
-                try { logo.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/copia.png")); } catch { }
-                center(logo);
-                var t = Ui.Display("Welcome to Copia", 26); t.Margin = new Thickness(0, 14, 0, 6); center(t);
+                var t = Ui.Display("Welcome to Copia", 26); t.Margin = new Thickness(0, 0, 0, 6); center(t);
                 var sub = Ui.Text("Everything you copy, type often, or need to keep secret — one shortcut away, and never leaving your PC.", 13, null, "TextSecondary", wrap: true);
                 sub.TextAlignment = TextAlignment.Center; sub.MaxWidth = 440; center(sub);
                 var feats = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 22, 0, 0) };
-                foreach (var (g, n, d) in new[] { (Ui.G.Clipboard, "Clipboard", "Text, images, files. Pin, tag, search."), (Ui.G.Snippet, "Snippets", $"Type {st.SnippetTrigger} + keyword anywhere."), (Ui.G.Shield, "Vault", "Passwords, 2FA codes, cards. AES-256.") })
+                foreach (var (g, n, d) in new[] { (Ui.G.Clipboard, "Clipboard", "Text, images, files. Pin, tag, search."), (Ui.G.Snippet, "Snippets", $"Type {st.SnippetTrigger} + keyword anywhere."), (Ui.G.Key, "Vault", "Passwords, 2FA codes, cards. AES-256.") })
                 {
-                    var c = Ui.Col(6, Ui.IconTile(g, 36), Ui.Text(n, 13, FontWeights.SemiBold), Ui.Text(d, 11, null, "TextSecondary", wrap: true));
-                    c.Width = 150;
+                    var c = Ui.Col(6, Ui.IconTile(g, 36, n == "Vault" ? "Treasure" : n == "Snippets" ? "Kind1" : "Accent"), Ui.Text(n, 13, FontWeights.SemiBold), Ui.Text(d, 11, null, "TextSecondary", wrap: true));
+                    c.Width = 146;
                     var card = Ui.Card(c, 12); card.Margin = new Thickness(6);
                     feats.Children.Add(card);
                 }
@@ -413,19 +412,9 @@ public sealed class Onboarding : Window
                 }
                 break;
             default:
-                var tp = Ui.Display("Pick a look", 22); tp.Margin = new Thickness(0, 0, 0, 14); center(tp);
-                var themes = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
-                foreach (var id in new[] { "system", "aurora", "folio", "phosphor", "riso" })
-                {
-                    var ii = id;
-                    var spec = ThemeSpec.Resolve(id, false);
-                    var sw = new Border { Width = 92, Height = 60, CornerRadius = new CornerRadius(10), Background = ThemeManager.Backdrop(spec), BorderThickness = new Thickness(st.Theme == id ? 2.5 : 1), Margin = new Thickness(5), Cursor = Cursors.Hand };
-                    sw.SetResourceReference(Border.BorderBrushProperty, st.Theme == id ? "Accent" : "Border");
-                    sw.Child = new System.Windows.Shapes.Ellipse { Width = 16, Height = 16, Fill = new System.Windows.Media.SolidColorBrush(spec.Accent) };
-                    var c = Ui.Col(2, sw, Ui.Text(id == "system" ? "Automatic" : spec.Label, 11.5, FontWeights.Medium));
-                    c.MouseLeftButtonUp += (_, _) => { _s.Settings.Update(x => x.Theme = ii); Draw(); };
-                    themes.Children.Add(c);
-                }
+                var tp = Ui.Display("Day or night?", 22); tp.Margin = new Thickness(0, 0, 0, 14); center(tp);
+                var themes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                foreach (var id in ThemeCards.Ids) themes.Children.Add(ThemeCards.Card(id, st.Theme, 168, x => { _s.Settings.Update(v => v.Theme = x); Draw(); }));
                 center(themes);
                 var note = Ui.Text("Copia lives in the notification area (bottom-right). Your first backup goes to Documents\\Copia Backups.", 12, null, "TextSecondary", wrap: true);
                 note.TextAlignment = TextAlignment.Center; note.Margin = new Thickness(0, 18, 0, 0); center(note);
@@ -443,7 +432,11 @@ public sealed class Onboarding : Window
             dots.Children.Add(d);
         }
         foot.Children.Add(dots);
+        // The landscape stays while the steps change; the magpie shows what each one is about.
+        _bird.Pose = _step switch { 0 => Pose.Alert, 1 => Pose.Carry, _ => Pose.Fly };
+        var hero = new Grid { Height = 160, ClipToBounds = true, Children = { Art.Landscape(160), Ui.Detach(_bird) } };
         var root = new DockPanel();
+        DockPanel.SetDock(hero, Dock.Top); root.Children.Add(hero);
         DockPanel.SetDock(foot, Dock.Bottom); root.Children.Add(foot);
         root.Children.Add(body);
         Content = root;

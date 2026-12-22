@@ -14,8 +14,8 @@ enum MainSection: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .clipboard: return "doc.on.clipboard"
-        case .snippets: return "text.badge.plus"
+        case .clipboard: return "clipboard"
+        case .snippets: return "character.cursor.ibeam"
         case .vault: return "lock.shield"
         case .settings: return "gearshape"
         }
@@ -56,6 +56,8 @@ final class AppEnvironment {
     var pendingRestore: CopiaBackup?
     var vaultTagFilter: String?
     var showQRRestore = false
+    /// Bumped by ⌘F; the visible screen moves the cursor to its search field.
+    var searchToken = 0
 
     @ObservationIgnored private var bridgeServer: BridgeServer?
     @ObservationIgnored lazy var quickPanel = QuickPanelController(env: self)
@@ -84,8 +86,8 @@ final class AppEnvironment {
         clipboard.pinnedOnTopProvider = { s.value.pinnedOnTop }
         clipboard.applyLimit()
         paste.onInternalWrite = { [weak self] in self?.monitor.skipCurrentChange() }
-        Toast.shared.themeProvider = { [weak self] in self?.theme.theme ?? .folio }
-        engine.panel.themeProvider = { [weak self] in self?.theme.theme ?? .folio }
+        Toast.shared.themeProvider = { [weak self] in self?.theme.theme ?? .day }
+        engine.panel.themeProvider = { [weak self] in self?.theme.theme ?? .day }
         engine.resolveContent = { [weak self] snippet, done in self?.resolveSnippet(snippet, done: done) }
         bridge.showUnlockUI = { [weak self] in self?.quickPanel.show(mode: .vault) }
         vault.onLockChange = { [weak self] locked in
@@ -207,6 +209,21 @@ final class AppEnvironment {
     }
 
     // MARK: Clipboard actions
+
+    /// Deletes clips; ⌘Z in the panel or the main window brings them back for a minute.
+    func deleteClips(_ ids: Set<UUID>) {
+        clipboard.deleteWithUndo(ids)
+        let undo = mainWindow.undoManager
+        undo.removeAllActions(withTarget: clipboard)
+        undo.registerUndo(withTarget: clipboard) { [weak self] _ in self?.undoDeleteClips() }
+        undo.setActionName("Delete")
+        if !quickPanel.isVisible { Toast.shared.show("Deleted — ⌘Z to undo", icon: "trash") }
+    }
+
+    func undoDeleteClips() {
+        mainWindow.undoManager.removeAllActions(withTarget: clipboard)
+        if let id = clipboard.undoDelete() { selectedClipID = id }
+    }
 
     func copy(_ item: ClipItem, plain: Bool = false) {
         paste.write(item, plainText: plain)

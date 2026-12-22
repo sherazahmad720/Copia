@@ -5,6 +5,8 @@ struct SnippetsScreen: View {
     @Environment(\.theme) private var theme
     @State private var query = ""
     @State private var folder: String? = nil
+    @FocusState private var searchFocused: Bool
+    @FocusState private var listFocused: Bool
 
     private var list: [Snippet] {
         let base = query.isEmpty ? env.snippets.snippets.sorted { $0.updatedAt > $1.updatedAt } : env.snippets.search(query, limit: 500)
@@ -24,7 +26,7 @@ struct SnippetsScreen: View {
                 banner
             }
             HStack(spacing: 10) {
-                SearchField(text: $query, placeholder: "Search snippets").frame(width: 300)
+                SearchField(text: $query, placeholder: "Search snippets", focus: $searchFocused, onDown: { move(1); listFocused = true }).frame(width: 300)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         Pill(title: "All", selected: folder == nil) { folder = nil }
@@ -37,8 +39,9 @@ struct SnippetsScreen: View {
             HStack(spacing: 0) {
                 listView.frame(width: 340)
                 Rectangle().fill(theme.border).frame(width: 1)
-                editor.frame(maxWidth: .infinity)
+                editor.frame(minWidth: 0, maxWidth: .infinity)
             }
+            .onChange(of: env.searchToken) { _, _ in searchFocused = true }
             .overlay(Rectangle().fill(theme.border).frame(height: 1), alignment: .top)
         }
         .onAppear {
@@ -61,8 +64,14 @@ struct SnippetsScreen: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(theme.warning.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: theme.buttonRadius).fill(theme.warning.opacity(0.12)))
         .padding(.horizontal, 22).padding(.bottom, 12)
+    }
+
+    private func move(_ delta: Int) {
+        guard let id = KeyboardStep.next(from: env.selectedSnippetID, by: delta, in: list.map(\.id)) else { return }
+        env.snippetDraft = nil
+        env.selectedSnippetID = id
     }
 
     private func newSnippet() {
@@ -74,18 +83,20 @@ struct SnippetsScreen: View {
         let items = list
         return Group {
             if items.isEmpty {
-                EmptyState(symbol: "text.badge.plus", title: "No snippets yet",
-                           message: "Save text you type often — bank details, addresses, replies — and insert it with \(env.settings.value.snippetTrigger)keyword.")
+                EmptyState(pose: query.isEmpty ? .carry : .search, title: query.isEmpty ? "No snippets yet" : "No matches",
+                           message: !query.isEmpty ? "" : "Save text you type often — bank details, addresses, replies — and insert it with \(env.settings.value.snippetTrigger)keyword.")
             } else {
-                ScrollView {
+                KeyboardList(selection: env.selectedSnippetID, focus: $listFocused, move: move) {
                     LazyVStack(spacing: theme.rowSpacing) {
                         ForEach(items) { s in
                             SnippetRow(snippet: s, index: 0, selected: env.selectedSnippetID == s.id && env.snippetDraft == nil)
-                                .onTapGesture { env.snippetDraft = nil; env.selectedSnippetID = s.id }
+                                .id(s.id)
+                                .onTapGesture { env.snippetDraft = nil; env.selectedSnippetID = s.id; listFocused = true }
                         }
                     }
                     .padding(8)
                 }
+                .environment(\.searchText, query)
             }
         }
     }
@@ -96,7 +107,7 @@ struct SnippetsScreen: View {
         } else if let id = env.selectedSnippetID, let s = env.snippets.snippets.first(where: { $0.id == id }) {
             SnippetEditor(env: env, original: s, isNew: false).id(s.id)
         } else {
-            EmptyState(symbol: "square.and.pencil", title: "Select or create a snippet")
+            EmptyState(pose: .carry, title: "Select or create a snippet")
         }
     }
 }
@@ -132,7 +143,7 @@ private struct SnippetEditor: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        ThemedField(label: "KEYWORD", text: $draft.keyword, placeholder: "e.g. mb", monospaced: true)
+                        ThemedField(label: "Keyword", text: $draft.keyword, placeholder: "e.g. mb", monospaced: true)
                         if let e = keywordError {
                             Text(e).font(theme.font(size: 10.5)).foregroundStyle(theme.danger)
                         } else {
@@ -141,9 +152,9 @@ private struct SnippetEditor: View {
                         }
                     }
                     .frame(width: 170)
-                    ThemedField(label: "TITLE", text: $draft.title, placeholder: "e.g. Bank account")
+                    ThemedField(label: "Title", text: $draft.title, placeholder: "e.g. Bank account")
                     VStack(alignment: .leading, spacing: 5) {
-                        ThemedField(label: "FOLDER", text: $draft.folder, placeholder: "Optional")
+                        ThemedField(label: "Folder", text: $draft.folder, placeholder: "Optional")
                     }
                     .frame(width: 150)
                 }
@@ -163,7 +174,7 @@ private struct SnippetEditor: View {
                         }
                     }
                 } else {
-                    ThemedTextEditor(label: "CONTENT", text: $content, minHeight: 200)
+                    ThemedTextEditor(label: "Content", text: $content, minHeight: 200)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Insert placeholder").font(theme.font(size: 11, weight: .semibold)).foregroundStyle(theme.textSecondary)
                         FlowLayout(spacing: 6) {
@@ -171,7 +182,7 @@ private struct SnippetEditor: View {
                                 Button { content += token } label: {
                                     Text(token).font(theme.font(size: 11, design: .monospaced)).foregroundStyle(theme.accent)
                                         .padding(.horizontal, 7).padding(.vertical, 3)
-                                        .background(Capsule().fill(theme.accentSoft))
+                                        .background(RoundedRectangle(cornerRadius: theme.chipRadius).fill(theme.accentSoft))
                                 }
                                 .buttonStyle(.plain).help(help)
                             }
@@ -196,7 +207,7 @@ private struct SnippetEditor: View {
                 HStack {
                     if !isNew {
                         Button("Delete", role: .destructive) { confirmDelete = true }.buttonStyle(SecondaryButtonStyle())
-                        Text("Used \(original.useCount)× · updated \(original.updatedAt.formatted(.relative(presentation: .named)))")
+                        Text((original.useCount > 0 ? "Used \(original.useCount)× · " : "") + "Updated \(original.updatedAt.formatted(.relative(presentation: .named)))")
                             .font(theme.font(size: 11)).foregroundStyle(theme.textTertiary)
                     }
                     Spacer()

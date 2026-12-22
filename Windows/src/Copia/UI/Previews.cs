@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Copia.Clipboard;
@@ -11,95 +13,127 @@ namespace Copia.UI;
 /// Right-hand preview for the quick panel (and the clipboard detail in the main window).
 public static class Previews
 {
-    public static FrameworkElement? For(AppServices s, object item, bool compact) => item switch
+    public static FrameworkElement? For(AppServices s, object item, bool compact, string query = "") => item switch
     {
-        ClipItem c => Clip(c, compact),
+        ClipItem c => Clip(c, compact, query),
         Snippet sn => Snippet(s, sn),
         VaultItem v => Vault(v),
         _ => null
     };
 
-    public static FrameworkElement Clip(ClipItem c, bool compact)
+    /// The quick panel (compact) shows where an item came from below it; the main window has that in its header.
+    public static FrameworkElement Clip(ClipItem c, bool compact, string query = "")
     {
+        var body = Body(c, compact, query);
+        body.Margin = new Thickness(compact ? 14 : 18);
+        if (!compact) return Ui.Scroll(body);
+
         var dock = new DockPanel();
-        // meta footer
-        var meta = new StackPanel { Margin = new Thickness(12) };
+        var meta = new StackPanel { Margin = new Thickness(14, 10, 14, 10) };
         var appLine = new DockPanel();
         var when = Ui.Text(c.CopiedAt.ToLocalTime().ToString("d MMM, HH:mm"), 11, null, "TextTertiary");
         DockPanel.SetDock(when, Dock.Right);
         appLine.Children.Add(when);
         appLine.Children.Add(Ui.Text(c.SourceAppName ?? "Unknown app", 11.5, FontWeights.Medium, "TextSecondary"));
         meta.Children.Add(appLine);
-        meta.Children.Add(Ui.Text(Stats(c), 11, null, "TextTertiary"));
+        var stats = string.Join(" · ", new[] { c.Stats, c.UseCount > 0 ? $"used {c.UseCount}×" : "" }.Where(x => x.Length > 0));
+        if (stats.Length > 0) meta.Children.Add(Ui.Text(stats, 11, null, "TextTertiary"));
         if (c.Tags.Count > 0)
         {
             var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             foreach (var t in c.Tags) wrap.Children.Add(Ui.TagChip(t));
             meta.Children.Add(wrap);
         }
-        if (c.IsSensitive && c.ExpiresAt is DateTime exp)
-            meta.Children.Add(Ui.Text($"Sensitive · deletes at {exp.ToLocalTime():HH:mm}", 11, null, "Warning"));
-        var metaWrap = new Border { Child = meta };
+        if (Sensitive(c) is { } note) meta.Children.Add(note);
+        var metaWrap = new Border { Child = meta, BorderThickness = new Thickness(0, 1, 0, 0) };
         metaWrap.SetResourceReference(Border.BorderBrushProperty, "Border");
-        metaWrap.BorderThickness = new Thickness(0, 1, 0, 0);
         DockPanel.SetDock(metaWrap, Dock.Bottom);
         dock.Children.Add(metaWrap);
-
-        FrameworkElement body;
-        switch (c.Kind)
-        {
-            case ClipKind.Image when c.ImageFile != null && ImageStore.Load(c.ImageFile) is { } img:
-                body = new Image { Source = img, Stretch = Stretch.Uniform, MaxHeight = compact ? 330 : 2000 };
-                break;
-            case ClipKind.Color when c.Text != null:
-                var col = new StackPanel();
-                try { col.Children.Add(new Border { Height = 120, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(c.Text.Trim())) }); } catch { }
-                var hex = Ui.Mono(c.Text.Trim().ToUpperInvariant(), 15, FontWeights.SemiBold); hex.Margin = new Thickness(0, 10, 0, 0);
-                col.Children.Add(hex);
-                body = col;
-                break;
-            case ClipKind.File:
-                var files = new StackPanel();
-                foreach (var p in c.FilePaths)
-                {
-                    var row = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-                    row.Children.Add(Ui.Text(System.IO.Path.GetFileName(p), 12.5, FontWeights.Medium));
-                    row.Children.Add(Ui.Text(System.IO.Path.GetDirectoryName(p) ?? "", 10.5, null, "TextTertiary"));
-                    files.Children.Add(row);
-                }
-                body = files;
-                break;
-            default:
-                var text = c.Text ?? "";
-                var looksLikeCode = new[] { "{", "}", ";", "=>", "function ", "def ", "const ", "</", "SELECT " }.Count(text.Contains) >= 2;
-                var tb = new TextBox
-                {
-                    Text = text.Length > (compact ? 6000 : 60000) ? text[..(compact ? 6000 : 60000)] : text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-                    Background = Brushes.Transparent, BorderThickness = new Thickness(0), FontSize = 12.5 * ThemeManager.Current.TextScale
-                };
-                tb.SetResourceReference(Control.ForegroundProperty, "Text");
-                tb.SetResourceReference(Control.FontFamilyProperty, looksLikeCode ? "FontMono" : "FontBody");
-                tb.SetResourceReference(System.Windows.Controls.Primitives.TextBoxBase.SelectionBrushProperty, "Accent");
-                body = tb;
-                break;
-        }
-        body.Margin = new Thickness(14);
         dock.Children.Add(Ui.Scroll(body));
         return dock;
     }
 
-    private static string Stats(ClipItem c)
+    public static FrameworkElement? Sensitive(ClipItem c) =>
+        c.IsSensitive && c.ExpiresAt is DateTime exp ? Ui.Text($"Sensitive · deletes at {exp.ToLocalTime():HH:mm}", 11, null, "Warning") : null;
+
+    private static FrameworkElement Body(ClipItem c, bool compact, string query)
     {
         switch (c.Kind)
         {
-            case ClipKind.Image: return $"{c.ImageWidth}×{c.ImageHeight} px · {Ui.Bytes(c.ImageBytes ?? 0)}";
-            case ClipKind.File: return $"{c.FilePaths.Length} file(s)";
+            case ClipKind.Image when c.ImageFile != null && ImageStore.Load(c.ImageFile) is { } img:
+                return new Image { Source = img, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = compact ? 330 : 2000 };
+            case ClipKind.Color when Rows.ParseColor(c.Text) is { } color:
+                return ColorBody(color);
+            case ClipKind.Link when Uri.TryCreate(c.Text?.Trim(), UriKind.Absolute, out var url) && url.Host.Length > 0:
+                var host = Ui.Marked(url.Host.StartsWith("www.") ? url.Host[4..] : url.Host, query, 17, FontWeights.Bold, "Text", "FontDisplay");
+                var full = PlainText(c.Text!.Trim(), false, query); full.Margin = new Thickness(-4, 4, 0, 12);
+                var open = Ui.Button("Open link", () => AppServices.OpenUrl(c.Text!.Trim()), glyph: Ui.G.Globe); open.HorizontalAlignment = HorizontalAlignment.Left;
+                return new StackPanel { Children = { host, full, open } };
+            case ClipKind.File:
+                var files = new StackPanel();
+                foreach (var p in c.FilePaths)
+                {
+                    var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                    names.Children.Add(Ui.Text(System.IO.Path.GetFileName(p.TrimEnd('\\', '/')), 13, FontWeights.Medium));
+                    names.Children.Add(Ui.Text(System.IO.Path.GetDirectoryName(p) ?? "", 11, null, "TextTertiary"));
+                    var tile = Ui.IconTile(Ui.G.Folder, 32, "Kind3"); tile.Margin = new Thickness(0, 0, 10, 0);
+                    var row = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+                    DockPanel.SetDock(tile, Dock.Left);
+                    row.Children.Add(tile); row.Children.Add(names);
+                    files.Children.Add(row);
+                }
+                return files;
             default:
-                var t = c.Text ?? "";
-                var words = t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
-                var lines = t.Split('\n').Length;
-                return $"{t.Length} characters · {words} words · {lines} lines · used {c.UseCount}×";
+                var text = c.Text ?? "";
+                var max = compact ? 6000 : 60000;
+                return PlainText(text.Length > max ? text[..max] : text, c.LooksLikeCode, query);
         }
+    }
+
+    /// Selectable text; while searching, the matching words are marked.
+    private static FrameworkElement PlainText(string text, bool code, string query)
+    {
+        TextBoxBase box;
+        if (SearchQuery.Words(query).Any(w => w[0] != '#' && text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+        {
+            var para = new Paragraph { Margin = new Thickness(0) };
+            para.Inlines.AddRange(Ui.Runs(text, query));
+            box = new RichTextBox(new FlowDocument(para) { PagePadding = new Thickness(0) }) { VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        }
+        else box = new TextBox { Text = text, TextWrapping = TextWrapping.Wrap };
+        box.IsReadOnly = true; box.Background = Brushes.Transparent; box.BorderThickness = new Thickness(0); box.FontSize = 12.5;
+        box.SetResourceReference(Control.ForegroundProperty, "Text");
+        box.SetResourceReference(Control.FontFamilyProperty, code ? "FontMono" : "FontBody");
+        box.SetResourceReference(TextBoxBase.SelectionBrushProperty, "Accent");
+        return box;
+    }
+
+    /// A big swatch plus the colour written the ways people paste it.
+    private static FrameworkElement ColorBody(Color c)
+    {
+        var col = new StackPanel();
+        var swatch = new Border { Height = 110, Background = new SolidColorBrush(c), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 10) };
+        swatch.SetResourceReference(Border.CornerRadiusProperty, "RadiusRow");
+        swatch.SetResourceReference(Border.BorderBrushProperty, "Border");
+        col.Children.Add(swatch);
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0, hi = Math.Max(r, Math.Max(g, b)), lo = Math.Min(r, Math.Min(g, b)), d = hi - lo, l = (hi + lo) / 2;
+        var sat = d == 0 ? 0 : d / (1 - Math.Abs(2 * l - 1));
+        var h = d == 0 ? 0 : hi == r ? (g - b) / d % 6 : hi == g ? (b - r) / d + 2 : (r - g) / d + 4;
+        h *= 60; if (h < 0) h += 360;
+        foreach (var (name, value) in new[]
+        {
+            ("HEX", $"#{c.R:X2}{c.G:X2}{c.B:X2}"), ("RGB", $"rgb({c.R}, {c.G}, {c.B})"), ("HSL", $"hsl({Math.Round(h)}, {Math.Round(sat * 100)}%, {Math.Round(l * 100)}%)")
+        })
+        {
+            var label = Ui.Text(name, 11, FontWeights.SemiBold, "TextTertiary"); label.Width = 40; label.VerticalAlignment = VerticalAlignment.Center;
+            var copy = Ui.IconButton(Ui.G.Copy, () => { AppServices.Current.Paste.WriteText(value); Toast.Show($"{name} copied"); }, $"Copy {name}", size: 11);
+            var text = Ui.Mono(value); text.VerticalAlignment = VerticalAlignment.Center;
+            var row = new DockPanel();
+            DockPanel.SetDock(copy, Dock.Right); DockPanel.SetDock(label, Dock.Left);
+            row.Children.Add(copy); row.Children.Add(label); row.Children.Add(text);
+            col.Children.Add(row);
+        }
+        return col;
     }
 
     public static FrameworkElement Snippet(AppServices s, Snippet sn)
@@ -127,7 +161,7 @@ public static class Previews
         void Field(string label, string value)
         {
             var f = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
-            f.Children.Add(Ui.Text(label.ToUpperInvariant(), 9.5, FontWeights.Bold, "TextTertiary"));
+            f.Children.Add(Ui.Text(label, 11, FontWeights.SemiBold, "TextTertiary"));
             f.Children.Add(Ui.Text(value.Length == 0 ? "—" : value, 12.5));
             col.Children.Add(f);
         }

@@ -11,6 +11,7 @@ public sealed class SnippetsPage : Page
     private string? _folder;
     private readonly ListBox _list = new();
     private readonly ContentControl _editor = new();
+    private TextBox? _searchBox;
 
     public SnippetsPage(AppServices s) : base(s)
     {
@@ -24,6 +25,7 @@ public sealed class SnippetsPage : Page
 
     protected override void Render()
     {
+        var focus = PageLists.RememberFocus(_searchBox, _list);
         var st = S.Settings.Value;
         var root = new DockPanel();
         var header = MainWindow.Header("Snippets", $"Type {st.SnippetTrigger} anywhere, then a keyword — Tab inserts the suggestion.",
@@ -45,6 +47,8 @@ public sealed class SnippetsPage : Page
         var (search, box) = Ui.SearchBox("Search snippets");
         search.Width = 300; search.Margin = new Thickness(0, 0, 12, 0);
         box.Text = _query;
+        _searchBox = box;
+        PageLists.DownMovesTo(box, _list);
         box.TextChanged += (_, _) => { _query = box.Text; Fill(); };
         DockPanel.SetDock(search, Dock.Left); bar.Children.Add(search);
         var pills = new StackPanel { Orientation = Orientation.Horizontal };
@@ -66,18 +70,21 @@ public sealed class SnippetsPage : Page
         root.Children.Add(gwrap);
         Content = root;
         Fill();
+        focus(_searchBox);
     }
 
     private void Fill()
     {
         var items = (_query.Length == 0 ? S.Snippets.Snippets.OrderByDescending(x => x.UpdatedAt).ToList() : S.Snippets.Search(_query, 500))
             .Where(x => _folder == null || x.Folder == _folder).ToList();
+        _list.SetValue(SelectableRow.QueryProperty, _query);
         _list.ItemsSource = items;
         if (S.SnippetDraft != null) { _list.SelectedItem = null; _editor.Content = Editor(S.SnippetDraft, isNew: true); return; }
         var sel = items.FirstOrDefault(x => x.Id == S.SelectedSnippet) ?? items.FirstOrDefault();
         _list.SelectedItem = sel;
         _editor.Content = sel != null ? Editor(sel.Clone(), false)
-            : Ui.EmptyState(Ui.G.Snippet, "No snippets yet", $"Save text you type often — bank details, addresses, replies — and insert it with {S.Settings.Value.SnippetTrigger}keyword.");
+            : _query.Length > 0 ? Ui.EmptyState(Pose.Search, "No matches")
+            : Ui.EmptyState(Pose.Carry, "No snippets yet", $"Save text you type often — bank details, addresses, replies — and insert it with {S.Settings.Value.SnippetTrigger}keyword.");
     }
 
     private FrameworkElement Editor(Snippet draft, bool isNew)
@@ -186,7 +193,7 @@ public sealed class SnippetsPage : Page
         var actions = new DockPanel { Margin = new Thickness(0, 18, 0, 0) };
         var right = new StackPanel { Orientation = Orientation.Horizontal };
         if (isNew) right.Children.Add(Ui.Button("Cancel", () => { S.SnippetDraft = null; Fill(); }));
-        var save = Ui.Button(isNew ? "Create snippet" : "Save", () =>
+        void commit()
         {
             if (validate(draft.Keyword) is { } err) { Toast.Show(err, Ui.G.Warn); return; }
             draft.Keyword = draft.Keyword.Trim();
@@ -202,7 +209,8 @@ public sealed class SnippetsPage : Page
             S.SnippetDraft = null;
             S.SelectedSnippet = draft.Id;
             Toast.Show(isNew ? "Snippet created" : "Snippet saved");
-        }, Ui.Kind.Primary, Ui.G.Save);
+        }
+        var save = Ui.Button(isNew ? "Create snippet" : "Save", commit, Ui.Kind.Primary, Ui.G.Save, "Ctrl+S");
         save.Margin = new Thickness(8, 0, 0, 0);
         right.Children.Add(save);
         DockPanel.SetDock(right, Dock.Right); actions.Children.Add(right);
@@ -214,7 +222,7 @@ public sealed class SnippetsPage : Page
             }, Ui.Kind.Danger), new Border { Width = 10 }, Ui.Text($"Used {draft.UseCount}×", 11, null, "TextTertiary")));
         }
         col.Children.Add(actions);
-        col.KeyDown += (_, e) => { if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control) e.Handled = true; };
+        col.PreviewKeyDown += (_, e) => { if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; commit(); } };
         return Ui.Scroll(col);
     }
 }

@@ -35,8 +35,8 @@ Clipboard history (text, rich text, links, colours, images, files; pins, tags, f
 sensitive-data auto-expiry, ignored apps) · snippets with live suggestions and placeholders · vault with
 logins, 2FA codes, notes, cards, tags, password health, generator, Google Authenticator import, Link 2FA
 code, QR 2FA backup · Quick Unlock (Windows Hello — fingerprint, face or PIN) or Keep vault unlocked ·
-browser extension (fill, save, 2FA) · automatic JSON + QR-PDF backups · the four themes
-(Aurora Glass, Folio, Phosphor, Riso Pop) adapted to Windows fonts.
+browser extension (fill, save, 2FA) · automatic JSON + QR-PDF backups · the magpie and its
+day and night looks, in Windows fonts.
 
 Windows-specific notes: no Accessibility permission is needed. Password managers that mark the clipboard
 with `ExcludeClipboardContentFromMonitorProcessing` are never captured. Copia's shortcuts don't clash with
@@ -68,7 +68,7 @@ Windows/src/Copia/Vault       crypto (AES-GCM + PBKDF2), store, TOTP, generator,
 Windows/src/Copia/Backup      backups + QR backup PDF
 Windows/src/Copia/Platform    clipboard listener, paste (SendInput), hotkeys, autostart
 Windows/src/Copia/Bridge      named-pipe server for the extension + native-host registration
-Windows/src/Copia/UI          themes, quick panel, main window, tray, settings, sheets
+Windows/src/Copia/UI          theme, magpie, quick panel, main window, tray, settings, sheets
 Windows/src/Copia.Bridge      copia-bridge.exe (native-messaging host)
 Windows/installer             Inno Setup script
 ```

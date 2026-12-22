@@ -18,7 +18,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     func refresh() {
-        let symbol = env.monitor.isPaused ? "pause.circle" : "doc.on.clipboard"
+        let symbol = env.monitor.isPaused ? "pause.circle" : "clipboard"
         let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "Copia")
         img?.isTemplate = true
         item.button?.image = img
@@ -79,8 +79,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let bar = NSMenuItem()
         bar.view = MenuIconBar(menu: menu, buttons: [
             .init(symbol: "magnifyingglass", tip: "Search history (\(s.hotkeyClipboard.display))") { [weak self] in self?.env.quickPanel.show(mode: .clipboard) },
-            .init(symbol: "text.badge.plus", tip: "Snippets (\(s.hotkeySnippets.display))") { [weak self] in self?.env.quickPanel.show(mode: .snippets) },
-            .init(symbol: "clock.badge.checkmark", tip: "2FA codes (\(s.hotkeyCodes.display))") { [weak self] in self?.env.quickPanel.show(mode: .codes) },
+            .init(symbol: "character.cursor.ibeam", tip: "Snippets (\(s.hotkeySnippets.display))") { [weak self] in self?.env.quickPanel.show(mode: .snippets) },
+            .init(symbol: "ellipsis.rectangle", tip: "2FA codes (\(s.hotkeyCodes.display))") { [weak self] in self?.env.quickPanel.show(mode: .codes) },
             .init(symbol: env.vault.isUnlocked ? "lock.open" : "lock", tip: "Vault (\(s.hotkeyVault.display))") { [weak self] in self?.env.quickPanel.show(mode: .vault) },
             .init(symbol: env.monitor.isPaused ? "play.circle" : "pause.circle", tip: env.monitor.isPaused ? "Resume capturing" : "Pause capturing") { [weak self] in
                 guard let self else { return }

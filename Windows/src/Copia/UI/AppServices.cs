@@ -59,7 +59,7 @@ public sealed class AppServices
 
     public void Start(bool background)
     {
-        ThemeManager.Init(Settings.Value.Theme);
+        ThemeManager.Init(Settings.Value.Theme, () => { Main?.Rebuild(); Panel?.Rebuild(); });
         Clipboard.LimitProvider = () => Settings.Value.HistoryLimit;
         Clipboard.PinnedOnTopProvider = () => Settings.Value.PinnedOnTop;
         Clipboard.ApplyLimit();

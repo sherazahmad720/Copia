@@ -14,6 +14,17 @@ final class ClipboardStore {
     /// Bumped on every mutation so views can cheaply observe.
     private(set) var revision = 0
 
+    /// When something was last copied, so the magpie can react.
+    private(set) var lastCaught: Date?
+
+    /// The last items the user deleted, kept in memory for a minute so ⌘Z can bring them back.
+    private(set) var deleted: [ClipItem] = []
+    /// For each deleted item, the item that came right after it.
+    @ObservationIgnored private var deletedBefore: [UUID: UUID] = [:]
+    var canUndoDelete: Bool { !deleted.isEmpty }
+    static let undoWindow: TimeInterval = 60
+    @ObservationIgnored private var undoTimer: Timer?
+
     @ObservationIgnored var limitProvider: () -> Int = { 200 }
     @ObservationIgnored var pinnedOnTopProvider: () -> Bool = { true }
     @ObservationIgnored private lazy var saver = DebouncedSaver(delay: 0.8) { [weak self] in self?.save() }
@@ -40,7 +51,10 @@ final class ClipboardStore {
         try? JSONIO.write(ClipboardFile(items: items), to: AppPaths.clipboardFile)
     }
 
-    func flush() { saver.flush() }
+    func flush() {
+        forgetDeleted()
+        saver.flush()
+    }
 
     private func changed() {
         revision &+= 1
@@ -64,6 +78,16 @@ final class ClipboardStore {
         Array(Set(items.flatMap(\.tags))).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
+    /// Filters that would show something; empty ones would only be clutter.
+    func usedFilters(maxTags: Int = .max) -> [ClipFilter] {
+        let kinds = Set(items.map(\.kind))
+        var f: [ClipFilter] = [.all]
+        if items.contains(where: \.isPinned) { f.append(.pinned) }
+        if kinds.count > 1 { f += [ClipKind.text, .link, .image, .file, .color].filter(kinds.contains).map(ClipFilter.kind) }
+        f += allTags.prefix(maxTags).map(ClipFilter.tag)
+        return f
+    }
+
     func item(_ id: UUID) -> ClipItem? { items.first { $0.id == id } }
 
     var imageBytes: Int64 { Int64(items.compactMap(\.imageBytes).reduce(0, +)) }
@@ -72,6 +96,7 @@ final class ClipboardStore {
 
     /// Inserts a freshly captured item, de-duplicating by content hash.
     func insert(_ new: ClipItem) {
+        lastCaught = Date()
         if let idx = items.firstIndex(where: { $0.hash == new.hash }) {
             var existing = items.remove(at: idx)
             existing.copiedAt = Date()
@@ -117,6 +142,55 @@ final class ClipboardStore {
         update(id) { $0.tags = clean }
     }
 
+    /// Deletes items but keeps them (and their image files) for a minute, for `undoDelete()`.
+    func deleteWithUndo(_ ids: Set<UUID>) {
+        let gone = items.filter { ids.contains($0.id) }
+        guard !gone.isEmpty else { return }
+        forgetDeleted()
+        deleted = gone
+        var next: UUID?
+        for item in items.reversed() {
+            if ids.contains(item.id) { deletedBefore[item.id] = next } else { next = item.id }
+        }
+        items.removeAll { ids.contains($0.id) }
+        changed()
+        undoTimer = Timer.scheduledTimer(withTimeInterval: Self.undoWindow, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.forgetDeleted() }
+        }
+    }
+
+    /// Puts the last deleted items back where they were. Returns the first one's id.
+    @discardableResult
+    func undoDelete() -> UUID? {
+        guard !deleted.isEmpty else { return nil }
+        undoTimer?.invalidate()
+        // Skip anything that was copied again in the meantime.
+        let known = Set(items.map(\.hash))
+        let back = deleted.filter { !known.contains($0.hash) }
+        for item in deleted where known.contains(item.hash) { discardImage(of: item) }
+        for item in back {
+            let at = deletedBefore[item.id].flatMap { id in items.firstIndex { $0.id == id } } ?? items.count
+            items.insert(item, at: at)
+        }
+        deleted = []
+        deletedBefore = [:]
+        changed()
+        return back.first?.id
+    }
+
+    /// Makes the last deletion final.
+    private func forgetDeleted() {
+        undoTimer?.invalidate()
+        deleted.forEach(discardImage)
+        deleted = []
+        deletedBefore = [:]
+    }
+
+    /// Removes an item's image file unless another item still uses it.
+    private func discardImage(of item: ClipItem) {
+        if let f = item.imageFile, !items.contains(where: { $0.imageFile == f }) { ImageStore.delete(f) }
+    }
+
     func delete(_ ids: Set<UUID>) {
         for item in items where ids.contains(item.id) {
             if let f = item.imageFile { ImageStore.delete(f) }
@@ -157,6 +231,7 @@ final class ClipboardStore {
     // MARK: Import
 
     func importItems(_ incoming: [ClipItem], replace: Bool) {
+        forgetDeleted()
         if replace {
             for item in items { if let f = item.imageFile { ImageStore.delete(f) } }
             items = incoming

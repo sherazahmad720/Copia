@@ -62,7 +62,7 @@ public sealed class HotkeyCombo
 public sealed class AppSettings
 {
     // General
-    public string Theme { get; set; } = "system";               // system | aurora | folio | phosphor | riso
+    public string Theme { get; set; } = "system";               // system | day | night
     public PanelPosition PanelPosition { get; set; } = PanelPosition.Cursor;
     public HotkeyCombo WinHotkeyClipboard { get; set; } = new(0x56, HotkeyCombo.Ctrl | HotkeyCombo.Alt);  // Ctrl+Alt+V
     public HotkeyCombo WinHotkeySnippets { get; set; } = new(0x53, HotkeyCombo.Ctrl | HotkeyCombo.Alt);   // Ctrl+Alt+S

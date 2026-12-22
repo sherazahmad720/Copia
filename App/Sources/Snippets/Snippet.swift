@@ -73,6 +73,7 @@ struct Snippet: Codable, Identifiable, Hashable {
         else if t.split(separator: " ").contains(where: { $0.hasPrefix(q) }) { s = 600 }
         else if k.contains(q) || t.contains(q) { s = 500 }
         else if !isProtected, content.lowercased().contains(q) { s = 300 }
+        else if q.contains(" "), SearchQuery.matches(q, tags: [], fields: [k, t, folder, isProtected ? nil : content]) { s = 250 }
         else if Snippet.subsequence(q, in: k + " " + t) { s = 200 }
         guard let base = s else { return nil }
         return base + min(useCount, 50)

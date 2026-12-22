@@ -13,7 +13,6 @@ struct ImportSheet: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Import into Copia").font(theme.display(20)).foregroundStyle(theme.text)
-                    .textCase(theme.displayUppercase ? .uppercase : nil)
                 Spacer()
                 Picker("", selection: $env.vaultImportTab) {
                     Text("Passwords").tag(0)
@@ -25,7 +24,7 @@ struct ImportSheet: View {
             Rectangle().fill(theme.border).frame(height: 1)
             Group {
                 if !env.vault.isUnlocked {
-                    EmptyState(symbol: "lock.fill", title: env.vault.state == .missing ? "Create your vault first" : "Unlock your vault first",
+                    EmptyState(pose: .sleep, title: env.vault.state == .missing ? "Create your vault first" : "Unlock your vault first",
                                message: "Imported items are encrypted into your vault.")
                 } else if env.vaultImportTab == 0 {
                     PasswordImportPane(env: env)
@@ -43,7 +42,7 @@ struct ImportSheet: View {
             .padding(16)
         }
         .frame(width: 720, height: 600)
-        .background(ThemedBackdrop())
+        .background(theme.background)
     }
 }
 
@@ -230,7 +229,7 @@ private struct AuthenticatorImportPane: View {
                             .buttonStyle(PrimaryButtonStyle())
                         Button { chooseImages() } label: { Label("Choose image…", systemImage: "photo") }
                             .buttonStyle(SecondaryButtonStyle())
-                        Button { pasteClipboard() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                        Button { pasteClipboard() } label: { Label("Paste", systemImage: "clipboard") }
                             .buttonStyle(SecondaryButtonStyle())
                     }
                 }
@@ -256,7 +255,7 @@ private struct AuthenticatorImportPane: View {
                     }
                 }
                 if accounts.isEmpty {
-                    EmptyState(symbol: "qrcode.viewfinder", title: "Scan an export QR", message: "Accounts appear here before anything is saved.")
+                    EmptyState(pose: .search, title: "Scan an export QR", message: "Accounts appear here before anything is saved.")
                 } else {
                     ScrollView {
                         VStack(spacing: 2) {

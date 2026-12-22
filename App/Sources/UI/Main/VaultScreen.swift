@@ -27,7 +27,7 @@ enum VaultCategory: Hashable, Identifiable {
     var symbol: String {
         switch self {
         case .tag: return "number"
-        case .codes: return "clock.badge.checkmark"
+        case .codes: return "ellipsis.rectangle"
         case .all: return "tray.full"
         case .favorites: return "star"
         case .kind(let k): return k.symbol
@@ -65,8 +65,7 @@ private struct VaultSetupView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
-                Image(systemName: "lock.shield.fill").font(theme.font(size: 46)).foregroundStyle(theme.accent.gradient)
-                    .padding(.top, 50)
+                Magpie(pose: .key, height: 120).padding(.top, 40)
                 VStack(spacing: 6) {
                     Text("Create your vault").font(theme.font(size: 24, weight: .bold, design: .rounded)).foregroundStyle(theme.text)
                     Text("Passwords, one-time codes, cards and secure notes — encrypted with AES-256 and stored only on this Mac.")
@@ -75,9 +74,9 @@ private struct VaultSetupView: View {
                 }
                 Card(padding: 20) {
                     VStack(alignment: .leading, spacing: 14) {
-                        ThemedField(label: "MASTER PASSWORD", text: $password, placeholder: "At least 10 characters", secure: true)
+                        ThemedField(label: "Master password", text: $password, placeholder: "At least 10 characters", secure: true)
                         StrengthMeter(password: password)
-                        ThemedField(label: "CONFIRM", text: $confirm, placeholder: "Type it again", secure: true)
+                        ThemedField(label: "Confirm", text: $confirm, placeholder: "Type it again", secure: true)
                         if !confirm.isEmpty && confirm != password {
                             Text("Passwords don't match").font(theme.font(size: 11)).foregroundStyle(theme.danger)
                         }
@@ -130,17 +129,14 @@ private struct VaultLockView: View {
     var body: some View {
         VStack(spacing: 18) {
             Spacer()
-            ZStack {
-                Circle().fill(theme.accentSoft).frame(width: 96, height: 96)
-                Image(systemName: "lock.fill").font(theme.font(size: 38)).foregroundStyle(theme.accent)
-            }
+            Magpie(pose: env.vault.isWorking ? .alert : .sleep, height: 130)
             Text("Vault locked").font(theme.font(size: 22, weight: .bold, design: .rounded)).foregroundStyle(theme.text)
             HStack(spacing: 8) {
                 SecureField("Master password", text: $password)
                     .textFieldStyle(.plain).font(theme.font(size: 14))
                     .padding(.horizontal, 12).padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(theme.elevated))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(error == nil ? theme.border : theme.danger))
+                    .background(RoundedRectangle(cornerRadius: theme.buttonRadius).fill(theme.elevated))
+                    .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius).stroke(error == nil ? theme.border : theme.danger))
                     .focused($focused)
                     .onSubmit(unlock)
                     .frame(width: 280)
@@ -155,9 +151,10 @@ private struct VaultLockView: View {
                 .buttonStyle(.plain).font(theme.font(size: 11.5, weight: .medium)).foregroundStyle(theme.accent)
             Spacer()
             Text("Locks automatically after \(env.settings.value.autoLockMinutes) min of inactivity and when your Mac sleeps.")
-                .font(theme.font(size: 11)).foregroundStyle(theme.textTertiary).padding(.bottom, 20)
+                .font(theme.font(size: 11, weight: .medium)).foregroundStyle(.white).padding(.bottom, 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(alignment: .bottom) { Landscape(faded: true).frame(height: 150) }
         .onAppear {
             focused = true
             if env.vault.canUseBiometrics { Task { _ = await env.vault.unlockWithBiometrics() } }
@@ -217,6 +214,8 @@ private struct VaultUnlockedView: View {
     @State private var category: VaultCategory = .all
     @State private var query = ""
     @State private var showGenerator = false
+    @FocusState private var searchFocused: Bool
+    @FocusState private var listFocused: Bool
 
     private var items: [VaultItem] {
         _ = env.vault.revision
@@ -265,18 +264,19 @@ private struct VaultUnlockedView: View {
                 }
             }
             HStack(spacing: 0) {
-                categories.frame(width: 190)
+                categories.frame(width: 178)
                 Rectangle().fill(theme.border).frame(width: 1)
                 if category == .codes {
                     AuthenticatorGrid(env: env, query: $query).frame(maxWidth: .infinity)
                 } else {
-                    listView.frame(width: 300)
+                    listView.frame(width: 270)
                     Rectangle().fill(theme.border).frame(width: 1)
-                    detail.frame(maxWidth: .infinity)
+                    detail.frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .overlay(Rectangle().fill(theme.border).frame(height: 1), alignment: .top)
         }
+        .onChange(of: env.searchToken) { _, _ in searchFocused = true }
         .onChange(of: env.vaultTagFilter) { _, tag in
             if let tag { category = .tag(tag); env.vaultTagFilter = nil }
         }
@@ -331,13 +331,13 @@ private struct VaultUnlockedView: View {
                     HStack(spacing: 8) {
                         Image(systemName: c.symbol).frame(width: 16).foregroundStyle(category == c ? theme.accent : theme.textSecondary)
                         Text(c.label).font(theme.font(size: 12.5, weight: category == c ? .semibold : .regular)).foregroundStyle(theme.text)
-                        Spacer()
+                            .lineLimit(1).minimumScaleFactor(0.9)
+                        Spacer(minLength: 2)
                         Text("\(count)").font(theme.font(size: 11, design: .rounded))
                             .foregroundStyle(c == .security && count > 0 ? theme.warning : theme.textTertiary)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: theme.rowRadius).fill(category == c ? theme.selection : .clear))
-                    .overlay(category == c && theme.id == .riso ? Rectangle().stroke(theme.border, lineWidth: 2) : nil)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -370,25 +370,42 @@ private struct VaultUnlockedView: View {
     private var listView: some View {
         let list = items
         return VStack(spacing: 0) {
-            SearchField(text: $query, placeholder: "Search vault or #tag").padding(10)
+            SearchField(text: $query, placeholder: "Search vault or #tag", focus: $searchFocused, onDown: { moveSelection(1, in: list); listFocused = true }).padding(10)
             if category == .security { healthSummary }
             if list.isEmpty {
-                EmptyState(symbol: category == .security ? "checkmark.shield" : "key",
-                           title: category == .security ? "All passwords look healthy" : "Nothing here yet",
-                           message: category == .security ? "" : "Add an item, import a CSV from Chrome or another manager, or save logins from the browser extension.")
+                EmptyState(pose: query.isEmpty ? .key : .search,
+                           title: category == .security ? "All passwords look healthy" : (query.isEmpty ? "Nothing here yet" : "No matches"),
+                           message: category == .security || !query.isEmpty ? "" : "Add an item, import a CSV from Chrome or another manager, or save logins from the browser extension.")
             } else {
-                ScrollView {
+                KeyboardList(selection: env.selectedVaultID, focus: $listFocused, move: { moveSelection($0, in: list) }) {
                     LazyVStack(spacing: theme.rowSpacing) {
                         ForEach(list) { v in
                             VaultRow(item: v, selected: env.selectedVaultID == v.id && env.vaultDraft == nil)
-                                .onTapGesture { env.vaultDraft = nil; env.selectedVaultID = v.id; env.vault.touch() }
+                                .id(v.id)
+                                .onTapGesture { select(v); listFocused = true }
                                 .contextMenu { rowMenu(v) }
                         }
                     }
                     .padding(.horizontal, 8).padding(.bottom, 8)
                 }
+                .environment(\.searchText, query)
+                .onKeyPress(.return) {
+                    guard let v = list.first(where: { $0.id == env.selectedVaultID }), v.kind == .login else { return .ignored }
+                    env.copySecret(v.password, label: "Password"); env.vault.markUsed(v.id)
+                    return .handled
+                }
             }
         }
+    }
+
+    private func select(_ v: VaultItem) {
+        env.vaultDraft = nil
+        env.selectedVaultID = v.id
+        env.vault.touch()
+    }
+
+    private func moveSelection(_ delta: Int, in list: [VaultItem]) {
+        if let id = KeyboardStep.next(from: env.selectedVaultID, by: delta, in: list.map(\.id)), let v = env.vault.item(id) { select(v) }
     }
 
     @ViewBuilder private func rowMenu(_ v: VaultItem) -> some View {
@@ -425,7 +442,7 @@ private struct VaultUnlockedView: View {
             Text(label).font(theme.font(size: 10)).foregroundStyle(theme.textTertiary)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(theme.surface))
+        .background(RoundedRectangle(cornerRadius: theme.buttonRadius).fill(theme.surface))
     }
 
     @ViewBuilder private var detail: some View {
@@ -434,7 +451,7 @@ private struct VaultUnlockedView: View {
         } else if let id = env.selectedVaultID, let item = env.vault.item(id) {
             VaultItemDetail(env: env, item: item).id(item.id)
         } else {
-            EmptyState(symbol: "lock.shield", title: "Select an item",
+            EmptyState(pose: .key, title: "Select an item",
                        message: "Tip: press \(env.settings.value.hotkeyVault.display) anywhere to search the vault and copy a password.")
         }
     }
@@ -490,7 +507,7 @@ private struct VaultItemDetail: View {
                                 Button { env.copySecret(item.notes, label: "Note") } label: { Label("Copy note", systemImage: "doc.on.doc") }
                                     .buttonStyle(SecondaryButtonStyle())
                                 Button { env.saveVaultFieldAsSnippet(item, field: "notes") } label: {
-                                    Label("Save as snippet", systemImage: "text.badge.plus")
+                                    Label("Save as snippet", systemImage: "character.cursor.ibeam")
                                 }
                                 .buttonStyle(SecondaryButtonStyle())
                                 .help("Type it anywhere with \(env.settings.value.snippetTrigger)keyword — stays linked, so edits here show up there")
@@ -559,8 +576,7 @@ private struct VaultItemDetail: View {
         }
         if item.hasTOTP, let cfg = TOTPConfig.parse(item.totpSecret) {
             HStack {
-                Text("ONE-TIME CODE").font(theme.font(size: 10, weight: .bold)).tracking(0.4).foregroundStyle(theme.textTertiary)
-                    .frame(width: 120, alignment: .leading)
+                FieldLabel("One-time code")
                 TOTPView(config: cfg) { code in env.copySecret(code, label: "One-time code") }
                 Spacer()
             }
@@ -569,8 +585,7 @@ private struct VaultItemDetail: View {
         }
         ForEach(Array(item.urls.enumerated()), id: \.offset) { i, u in
             HStack {
-                Text("WEBSITE").font(theme.font(size: 10, weight: .bold)).tracking(0.4).foregroundStyle(theme.textTertiary)
-                    .frame(width: 120, alignment: .leading)
+                FieldLabel("Website")
                 Text(u).font(theme.font(size: 13)).foregroundStyle(theme.accent).lineLimit(1)
                 Spacer()
                 IconButton(symbol: "arrow.up.right.square", help: "Open") {
@@ -590,8 +605,7 @@ private struct VaultItemDetail: View {
         fieldRow("Account", item.username, secret: false, key: "username")
         if let cfg = TOTPConfig.parse(item.totpSecret) {
             HStack {
-                Text("CODE").font(theme.font(size: 10, weight: .bold)).tracking(0.4).foregroundStyle(theme.textTertiary)
-                    .frame(width: 120, alignment: .leading)
+                FieldLabel("Code")
                 TOTPView(config: cfg) { code in env.copySecret(code, label: "One-time code") }
                 Spacer()
             }
@@ -616,6 +630,16 @@ private struct VaultItemDetail: View {
     }
 }
 
+private struct FieldLabel: View {
+    let text: String
+    @Environment(\.theme) private var theme
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(theme.font(size: 11.5, weight: .medium)).foregroundStyle(theme.textTertiary)
+            .lineLimit(1).minimumScaleFactor(0.8).frame(width: 92, alignment: .leading)
+    }
+}
+
 private struct FieldRow: View {
     let label: String
     let value: String
@@ -630,10 +654,9 @@ private struct FieldRow: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center) {
-                Text(label.uppercased()).font(theme.font(size: 10, weight: .bold)).tracking(0.4).foregroundStyle(theme.textTertiary)
-                    .frame(width: 120, alignment: .leading)
+                FieldLabel(label)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(value.isEmpty ? "—" : (secret && !reveal ? String(repeating: "•", count: min(18, max(8, value.count))) : value))
+                    Text(value.isEmpty ? "—" : (secret && !reveal ? String(repeating: "•", count: min(12, max(8, value.count))) : value))
                         .font(theme.font(size: 13.5, design: secret ? .monospaced : .default))
                         .foregroundStyle(theme.text).textSelection(.enabled).lineLimit(reveal ? nil : 1)
                     if strength && !value.isEmpty { StrengthMeter(password: value) }
@@ -641,7 +664,7 @@ private struct FieldRow: View {
                 Spacer()
                 if !value.isEmpty {
                     // Shown on hover only, so the detail view stays clean.
-                    if let makeSnippet, hover { IconButton(symbol: "text.badge.plus", help: "Save as snippet", action: makeSnippet) }
+                    if let makeSnippet, hover { IconButton(symbol: "character.cursor.ibeam", help: "Save as snippet", action: makeSnippet) }
                     if secret { IconButton(symbol: reveal ? "eye.slash" : "eye", help: reveal ? "Hide" : "Reveal") { reveal.toggle() } }
                     IconButton(symbol: "doc.on.doc", help: "Copy", action: copy)
                 }
@@ -689,7 +712,7 @@ private struct VaultItemEditor: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(isNew ? "New \(item.kind.label)" : "Edit \(item.kind.label)")
                     .font(theme.font(size: 18, weight: .bold, design: .rounded)).foregroundStyle(theme.text)
-                ThemedField(label: "TITLE", text: $item.title, placeholder: item.kind == .login ? "e.g. My bank" : "Title")
+                ThemedField(label: "Title", text: $item.title, placeholder: item.kind == .login ? "e.g. My bank" : "Title")
 
                 switch item.kind {
                 case .login: loginForm
@@ -701,7 +724,7 @@ private struct VaultItemEditor: View {
                 ThemedTextEditor(label: item.kind == .note ? "NOTE" : "NOTES", text: $item.notes, minHeight: item.kind == .note ? 220 : 80)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("CUSTOM FIELDS").font(theme.font(size: 11, weight: .semibold)).foregroundStyle(theme.textSecondary)
+                    Text("Custom fields").font(theme.font(size: 11, weight: .semibold)).foregroundStyle(theme.textSecondary)
                     ForEach($item.customFields) { $f in
                         HStack {
                             TextField("Name", text: $f.name).textFieldStyle(.roundedBorder).frame(width: 140)
@@ -717,7 +740,7 @@ private struct VaultItemEditor: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("TAGS").font(theme.font(size: 11, weight: .semibold)).foregroundStyle(theme.textSecondary)
+                    Text("Tags").font(theme.font(size: 11, weight: .semibold)).foregroundStyle(theme.textSecondary)
                     TagEditor(tags: item.tags, suggestions: Array(Set(env.vault.items.flatMap(\.tags))).sorted()) { item.tags = $0 }
                 }
 
@@ -735,10 +758,10 @@ private struct VaultItemEditor: View {
     }
 
     @ViewBuilder private var loginForm: some View {
-        ThemedField(label: "USERNAME / EMAIL", text: $item.username, placeholder: "you@example.com")
+        ThemedField(label: "Username or email", text: $item.username, placeholder: "you@example.com")
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom) {
-                ThemedField(label: "PASSWORD", text: $item.password, monospaced: true, secure: true)
+                ThemedField(label: "Password", text: $item.password, monospaced: true, secure: true)
                 Button { item.password = PasswordGenerator.generate(env.settings.value.generator) } label: {
                     Image(systemName: "arrow.triangle.2.circlepath")
                 }
@@ -753,11 +776,11 @@ private struct VaultItemEditor: View {
             StrengthMeter(password: item.password)
         }
         VStack(alignment: .leading, spacing: 4) {
-            ThemedTextEditor(label: "WEBSITES (one per line)", text: $urlsText, minHeight: 44)
+            ThemedTextEditor(label: "Websites (one per line)", text: $urlsText, minHeight: 44)
         }
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .bottom) {
-                ThemedField(label: "TWO-FACTOR SECRET (TOTP)", text: $item.totpSecret, placeholder: "Base32 secret or otpauth:// link", monospaced: true)
+                ThemedField(label: "Two-factor secret (TOTP)", text: $item.totpSecret, placeholder: "Base32 secret or otpauth:// link", monospaced: true)
                 Button { showLinkOTP = true } label: { Label("Link 2FA code…", systemImage: "link") }
                     .buttonStyle(SecondaryButtonStyle()).help("Use one of your Authenticator codes for this login")
                     .popover(isPresented: $showLinkOTP) {
@@ -793,10 +816,10 @@ private struct VaultItemEditor: View {
     }
 
     @ViewBuilder private var otpForm: some View {
-        ThemedField(label: "ACCOUNT", text: $item.username, placeholder: "you@gmail.com")
+        ThemedField(label: "Account", text: $item.username, placeholder: "you@gmail.com")
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .bottom) {
-                ThemedField(label: "SECRET KEY OR otpauth:// LINK", text: $item.totpSecret, placeholder: "JBSW Y3DP EHPK 3PXP", monospaced: true)
+                ThemedField(label: "Secret key or otpauth:// link", text: $item.totpSecret, placeholder: "JBSW Y3DP EHPK 3PXP", monospaced: true)
                 Button { scanQRFromClipboard() } label: { Label("From QR", systemImage: "qrcode.viewfinder") }
                     .buttonStyle(SecondaryButtonStyle()).help("Copy a QR code image, then click to read it")
             }
@@ -805,15 +828,15 @@ private struct VaultItemEditor: View {
                 else { Text("Not a valid secret").font(theme.font(size: 11)).foregroundStyle(theme.danger) }
             }
         }
-        ThemedTextEditor(label: "WEBSITE (optional)", text: $urlsText, minHeight: 36)
+        ThemedTextEditor(label: "Website (optional)", text: $urlsText, minHeight: 36)
     }
 
     @ViewBuilder private var cardForm: some View {
-        ThemedField(label: "CARDHOLDER", text: $item.cardholder)
-        ThemedField(label: "CARD NUMBER", text: $item.cardNumber, monospaced: true, secure: true)
+        ThemedField(label: "Cardholder", text: $item.cardholder)
+        ThemedField(label: "Card number", text: $item.cardNumber, monospaced: true, secure: true)
         HStack {
-            ThemedField(label: "EXPIRY (MM/YY)", text: $item.cardExpiry, placeholder: "08/29")
-            ThemedField(label: "SECURITY CODE", text: $item.cardCVV, monospaced: true, secure: true)
+            ThemedField(label: "Expiry (MM/YY)", text: $item.cardExpiry, placeholder: "08/29")
+            ThemedField(label: "Security code", text: $item.cardCVV, monospaced: true, secure: true)
             ThemedField(label: "PIN", text: $item.cardPIN, monospaced: true, secure: true)
         }
     }
@@ -855,7 +878,7 @@ private struct VaultItemEditor: View {
         env.vaultDraft = nil
         env.selectedVaultID = v.id
         onDone?()
-        Toast.shared.show(isNew ? "Added to vault" : "Saved", icon: "lock.fill")
+        Toast.shared.show(isNew ? "Added to vault" : "Saved", icon: "key.fill")
     }
 }
 
@@ -876,8 +899,8 @@ struct GeneratorView: View {
             Text("Password generator").font(theme.font(size: 14, weight: .semibold)).foregroundStyle(theme.text)
             Text(result).font(theme.font(size: 15, weight: .medium, design: .monospaced)).foregroundStyle(theme.text)
                 .textSelection(.enabled).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(theme.elevated))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.border))
+                .padding(12).background(RoundedRectangle(cornerRadius: theme.buttonRadius).fill(theme.elevated))
+                .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius).stroke(theme.border))
             StrengthMeter(password: result)
             Picker("", selection: options.mode) {
                 ForEach(GeneratorOptions.Mode.allCases) { Text($0.label).tag($0) }
@@ -956,7 +979,7 @@ private struct AuthenticatorGrid: View {
             .padding(14)
             let list = items
             if list.isEmpty {
-                EmptyState(symbol: "clock.badge.checkmark", title: query.isEmpty ? "No 2FA codes yet" : "No matches",
+                EmptyState(pose: query.isEmpty ? .key : .search, title: query.isEmpty ? "No 2FA codes yet" : "No matches",
                            message: "Import everything from Google Authenticator in one go, or add a secret key. Then press \(env.settings.value.hotkeyCodes.display) anywhere to type a code.")
             } else {
                 ScrollView {
@@ -992,16 +1015,9 @@ private struct CodeCard: View {
                     Text(item.username).font(theme.font(size: 10.5)).foregroundStyle(theme.textTertiary).lineLimit(1)
                 }
                 Spacer()
-                ZStack {
-                    Circle().stroke(theme.border, lineWidth: 2.5)
-                    Circle().trim(from: 0, to: CGFloat(remaining) / CGFloat(max(period, 1)))
-                        .stroke(remaining <= 5 ? theme.danger : theme.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text("\(remaining)").font(theme.font(size: 9, weight: .bold)).foregroundStyle(theme.textSecondary)
-                }
-                .frame(width: 24, height: 24)
+                CountdownRing(remaining: remaining, period: period)
             }
-            Text(code.count == 6 ? String(code.prefix(3)) + " " + String(code.suffix(3)) : code)
+            Text(TOTPConfig.grouped(code))
                 .font(theme.font(size: 28, weight: .semibold, design: .monospaced))
                 .foregroundStyle(remaining <= 5 ? theme.danger : theme.text)
                 .contentTransition(.numericText())
@@ -1036,8 +1052,7 @@ private struct LinkOTPRow: View {
         let best = env.vault.otpCandidates(for: login).first(where: \.suggested)
         VStack(spacing: 0) {
             HStack {
-                Text("TWO-FACTOR").font(theme.font(size: 10, weight: .bold)).tracking(0.4).foregroundStyle(theme.textTertiary)
-                    .frame(width: 120, alignment: .leading)
+                FieldLabel("Two-factor")
                 if let best {
                     Button { env.vault.link(otp: best.item.id, to: login.id, removeSeparate: true); Toast.shared.show("2FA linked — Chrome will fill the code too", icon: "link") } label: {
                         Label("Link “\(best.item.title)”", systemImage: "sparkles").font(theme.font(size: 12.5, weight: .medium))
@@ -1095,7 +1110,7 @@ struct LinkOTPPicker: View {
                                             if entry.suggested {
                                                 Text("Suggested").font(theme.font(size: 9.5, weight: .bold)).foregroundStyle(theme.accentText)
                                                     .padding(.horizontal, 5).padding(.vertical, 1)
-                                                    .background(RoundedRectangle(cornerRadius: min(theme.pillRadius, 4)).fill(theme.accent))
+                                                    .background(RoundedRectangle(cornerRadius: 4).fill(theme.accent))
                                             }
                                         }
                                         Text(entry.item.username).font(theme.font(size: 10.5)).foregroundStyle(theme.textTertiary).lineLimit(1)

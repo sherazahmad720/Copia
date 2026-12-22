@@ -14,12 +14,12 @@ struct ShortcutRecorder: View {
         HStack(spacing: 6) {
             Button(action: toggle) {
                 Text(recording ? "Press shortcut…" : combo.display)
-                    .font(theme.font(size: 12.5, weight: .semibold, design: .rounded))
+                    .font(recording ? theme.font(size: 12, weight: .semibold) : theme.keyFont(12.5))
                     .foregroundStyle(recording ? theme.accent : (combo.isDisabled ? theme.textTertiary : theme.text))
                     .frame(minWidth: 110)
                     .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(recording ? theme.accentSoft : theme.elevated))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(recording ? theme.accent : theme.border, lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: theme.buttonRadius).fill(recording ? theme.accentSoft : theme.elevated))
+                    .overlay(RoundedRectangle(cornerRadius: theme.buttonRadius).stroke(recording ? theme.accent : theme.border, lineWidth: 1))
             }
             .buttonStyle(.plain)
             if !combo.isDisabled && !recording {
