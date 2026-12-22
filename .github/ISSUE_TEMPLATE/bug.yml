@@ -9,7 +9,7 @@ body:
     attributes: { label: Platform, options: [macOS, Windows, Browser extension] }
     validations: { required: true }
   - type: input
-    attributes: { label: Copia version and OS version, placeholder: "1.0.0, macOS 15.2" }
+    attributes: { label: Copia version and OS version, placeholder: "1.1.0, macOS 15.2" }
     validations: { required: true }
   - type: textarea
     attributes: { label: What happened, description: "Steps, what you expected, and what you got" }
